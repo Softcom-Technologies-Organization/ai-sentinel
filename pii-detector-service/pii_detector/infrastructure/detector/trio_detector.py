@@ -29,7 +29,9 @@ def _model_worker(name, connection):
 
         torch.set_num_threads(int(os.getenv("TORCH_NUM_THREADS", "1")))
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        if torch.backends.mps.is_available():
+        if os.getenv("PII_TRIO_DEVICE") == "cuda" and device != "cuda":
+            raise RuntimeError("CUDA was requested but is unavailable")
+        if device == "cpu" and torch.backends.mps.is_available():
             device = "mps"
         model = load_model(name, device)
         while (text := connection.recv()) is not None:
@@ -51,11 +53,11 @@ def _model_worker(name, connection):
 class TrioDetector:
     model_id = "trio-pii"
 
-    def __init__(self, timeout=180):
+    def __init__(self, timeout=None):
         self._context = mp.get_context("spawn")
         self._workers = {}
         self._lock = Lock()
-        self._timeout = timeout
+        self._timeout = int(os.getenv("PII_TRIO_TIMEOUT_SECONDS", "180")) if timeout is None else timeout
         atexit.register(self.close)
 
     def _start(self, name):

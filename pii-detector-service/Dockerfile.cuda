@@ -1,0 +1,8 @@
+FROM ghcr.io/softcom-technologies-organization/ai-sentinel-pii-detector:v1.2.0-rc.3-trio@sha256:62755bf70636ea51afbcea05fb7e4fa30d9f7039764cb9da5fac01f28fddc0cd
+RUN python -m pip install --disable-pip-version-check --progress-bar off --no-cache-dir --index-url https://download.pytorch.org/whl/cu132 torch==2.15.0+cu132 && python -c "import torch; assert torch.version.cuda == '13.2'"
+COPY pii_detector/infrastructure/detector/trio_detector.py /app/pii_detector/infrastructure/detector/trio_detector.py
+ENV PII_TRIO_DEVICE=cuda
+ARG VCS_REF=local-working-tree
+LABEL org.opencontainers.image.source="https://github.com/Softcom-Technologies-Organization/ai-sentinel" \
+      org.opencontainers.image.revision=$VCS_REF \
+      org.opencontainers.image.base.digest="sha256:62755bf70636ea51afbcea05fb7e4fa30d9f7039764cb9da5fac01f28fddc0cd"

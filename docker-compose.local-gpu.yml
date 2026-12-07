@@ -1,0 +1,29 @@
+# Overlay for the Trio release. Run Compose from the project that owns the scan volumes.
+services:
+  pii-detector:
+    image: ai-sentinel-pii-detector:local-gpu-trio
+    pull_policy: never
+    build:
+      context: ./pii-detector-service
+      dockerfile: Dockerfile.cuda
+      args:
+        VCS_REF: ${AI_SENTINEL_REVISION:-local-working-tree}
+    gpus: all
+    environment:
+      PII_TRIO_DEVICE: cuda
+      PII_TRIO_TIMEOUT_SECONDS: "600"
+  pii-reporting-api:
+    image: ai-sentinel-reporting-api:local-gpu-chunks
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: pii-reporting-api/Dockerfile
+      labels:
+        org.opencontainers.image.revision: ${AI_SENTINEL_REVISION:-local-working-tree}
+    environment:
+      PII_SCAN_PAGE_CONCURRENCY: "1"
+  pii-reporting-ui:
+    image: ai-sentinel-reporting-ui:local-fp-counters
+    pull_policy: never
+    build:
+      context: ./pii-reporting-ui

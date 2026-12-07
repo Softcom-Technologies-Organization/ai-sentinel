@@ -1318,6 +1318,58 @@ class StreamConfluenceScanUseCaseTest {
         verify(scanCheckpointRepository, never()).pauseUnfinishedCheckpoints(anyString());
     }
 
+    @Test
+    void interruptedSecondChunkDoesNotSaveItemOrAdvanceCheckpoint() {
+        String space = "CHUNK-RETRY";
+        var page = ConfluencePage.builder().id("large").title("large").spaceKey(space)
+                .content(new ConfluencePage.HtmlContent("word ".repeat(32000))).build();
+        stubSpaceWithPages(space, List.of(page));
+        var success = ContentPiiDetection.builder().sensitiveDataFound(List.of())
+                .detectorRunStats(List.of(new ContentPiiDetection.DetectorRunStat(
+                        DetectorSource.REGEX, 1, 0, 0, ""))).build();
+        when(piiDetectorClient.analyzeContent(any())).thenReturn(success)
+                .thenThrow(new IllegalStateException("injected failure in chunk two"));
+        var events = streamConfluenceScanUseCase.streamSpace(space).collectList().block();
+        assertThat(eventTypes(events)).doesNotContain(ScanEventType.ITEM.toJson(),
+                ScanEventType.PAGE_COMPLETE.toJson(), ScanEventType.COMPLETE.toJson());
+        assertThat(events.getLast().errorKey()).isEqualTo("error.scan.paused_detector");
+        Mockito.verify(piiDetectorClient, Mockito.times(2)).analyzeContent(any());
+    }
+
+    @Test
+    void completedAttachmentAndLaterPageAreHeldBackWhenAnEarlierPageFails() {
+        String space = "CHUNK-CONCURRENT";
+        var first = ConfluencePage.builder().id("large").title("large").spaceKey(space)
+                .content(new ConfluencePage.HtmlContent("large ".repeat(30000))).build();
+        var later = ConfluencePage.builder().id("later").title("later").spaceKey(space)
+                .content(new ConfluencePage.HtmlContent("later page")).build();
+        stubSpaceWithPages(space, List.of(first, later));
+        var attached = new AttachmentInfo("test.txt", "txt", "text/plain", "http://file");
+        when(confluenceAttachmentService.getPageAttachments("large"))
+                .thenReturn(CompletableFuture.completedFuture(List.of(attached)));
+        when(confluenceDownloadService.downloadAttachmentContent("large", "test.txt"))
+                .thenReturn(CompletableFuture.completedFuture(Optional.of(new byte[]{65})));
+        when(attachmentTextExtractionService.extractText(eq(attached), any()))
+                .thenReturn(Optional.of(ExtractedContent.identity("attachment text")));
+        var laterFinished = new CountDownLatch(1);
+        var success = ContentPiiDetection.builder().sensitiveDataFound(List.of()).statistics(Map.of())
+                .detectorRunStats(List.of(new ContentPiiDetection.DetectorRunStat(
+                        DetectorSource.REGEX, 1, 0, 0, ""))).build();
+        when(piiDetectorClient.analyzeContent(any())).thenAnswer(invocation -> {
+            String text = invocation.getArgument(0);
+            if (text.contains("later page")) laterFinished.countDown();
+            if (text.contains("large ")) {
+                assertThat(laterFinished.await(10, TimeUnit.SECONDS)).isTrue();
+                throw new IllegalStateException("injected failure");
+            }
+            return success;
+        });
+        var events = useCaseWithConcurrency(2).streamSpace(space).collectList().block();
+        assertThat(eventTypes(events)).doesNotContain(ScanEventType.ATTACHMENT_ITEM.toJson(),
+                ScanEventType.ITEM.toJson(), ScanEventType.PAGE_COMPLETE.toJson(), ScanEventType.COMPLETE.toJson());
+        assertThat(events.getLast().errorKey()).isEqualTo("error.scan.paused_detector");
+    }
+
     private List<ConfluencePage> twoScannablePages(String spaceKey) {
         return List.of(
             ConfluencePage.builder().id("p-1").title("T1").spaceKey(spaceKey)

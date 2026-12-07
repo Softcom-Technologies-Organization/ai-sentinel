@@ -187,7 +187,8 @@ class DashboardFalsePositiveExclusionTest {
         findingRemediationStore.upsertAll(List.of(falsePositiveRow(emailFindingId)));
 
         List<ConfluenceContentScanResult> items = scanReportingUseCase.getGlobalScanItemsEncrypted();
-        SeverityCounts delta = falsePositiveFilter.falsePositiveDelta(SCAN_ID, SPACE);
+        var counts = falsePositiveFilter.correctCounts(SCAN_ID, SPACE, new SeverityCounts(1, 0, 2),
+                Map.of("EMAIL", 2, "IBAN", 1));
 
         assertThat(items).hasSize(1);
         ConfluenceContentScanResult filtered = items.getFirst();
@@ -198,9 +199,10 @@ class DashboardFalsePositiveExclusionTest {
             softly.assertThat(filtered.detectedPiiCountByType()).isEqualTo(Map.of("IBAN", 1));
             softly.assertThat(filtered.detectedPiiCountBySeverity())
                     .containsEntry("high", 1).containsEntry("low", 0);
-            // Both EMAIL occurrences (LOW) contribute to the counter decrement, the IBAN does not.
-            softly.assertThat(delta.low()).isEqualTo(2);
-            softly.assertThat(delta.high()).isZero();
+            // Verify both counter dimensions for the same persisted event.
+            softly.assertThat(counts.severity().low()).isZero();
+            softly.assertThat(counts.severity().high()).isEqualTo(1);
+            softly.assertThat(counts.types()).containsEntry("IBAN", 1);
         });
     }
 

@@ -8,6 +8,7 @@ import pro.softcom.aisentinel.application.pii.reporting.port.out.ScanTimeOutConf
 import pro.softcom.aisentinel.application.pii.reporting.service.AttachmentProcessor;
 import pro.softcom.aisentinel.application.pii.reporting.service.AttachmentTextExtracted;
 import pro.softcom.aisentinel.application.pii.reporting.service.ContentScanOrchestrator;
+import pro.softcom.aisentinel.application.pii.reporting.service.ChunkedPiiDetection;
 import pro.softcom.aisentinel.application.pii.reporting.service.DetectionOffsetRemapper;
 import pro.softcom.aisentinel.application.pii.remediation.service.ScanTimeFalsePositiveSuppressor;
 import pro.softcom.aisentinel.application.pii.reporting.service.ScanErrorClassifier;
@@ -24,6 +25,7 @@ import pro.softcom.aisentinel.domain.confluence.extraction.ExtractedContent;
 import pro.softcom.aisentinel.domain.pii.scan.DetectorHealth;
 import pro.softcom.aisentinel.domain.pii.scan.ScanErrorKeys;
 import pro.softcom.aisentinel.domain.pii.scan.ScanErrorKind;
+import pro.softcom.aisentinel.domain.pii.scan.ScanEventType;
 import pro.softcom.aisentinel.domain.pii.scan.ScanProgress;
 import pro.softcom.aisentinel.domain.pii.scan.TranslatableError;
 import reactor.core.publisher.Flux;
@@ -48,7 +50,6 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -302,7 +303,7 @@ public abstract class AbstractStreamConfluenceScanUseCase {
                         return processOnePage(pageState, spaceKey, page, scanProgress);
                     })
                     .collectList()
-                    .map(events -> Tuples.of(indexed.getT1(), events));
+                    .map(events -> Tuples.of(indexed.getT1(), new PageBatch(pageState.hitOutage(), events)));
             }, pageConcurrency)
             .onErrorContinue((exception, ignoredElement) -> {
                 log.error("[USECASE] Erreur lors du traitement d'une page: {}", exception.getMessage(),
@@ -312,7 +313,16 @@ public abstract class AbstractStreamConfluenceScanUseCase {
                 run.requestPause(ScanErrorClassifier.classify(exception), resolveErrorMessage(exception));
             })
             .transform(AbstractStreamConfluenceScanUseCase::inSourceOrder)
-            .concatMapIterable(Function.identity());
+            .takeUntil(PageBatch::incomplete)
+            .concatMapIterable(PageBatch::publishable);
+    }
+
+    private record PageBatch(boolean incomplete, List<ConfluenceContentScanResult> events) {
+        List<ConfluenceContentScanResult> publishable() {
+            if (!incomplete) return events;
+            // The whole page is retried, including attachments which had already finished locally.
+            return events.stream().filter(event -> ScanEventType.PAGE_START.getValue().equals(event.eventType())).toList();
+        }
     }
 
     /**
@@ -395,6 +405,10 @@ public abstract class AbstractStreamConfluenceScanUseCase {
                 progress));
         })
         .timeout(scanTimeoutConfig.getPiiDetectionTimeout())
+        .onErrorResume(e -> ChunkedPiiDetection.needsChunks(extracted.content().analysisText()), e -> {
+            pageState.reportError(ScanErrorKind.DETECTOR_UNAVAILABLE, "Incomplete attachment analysis: " + resolveErrorMessage(e));
+            return Mono.empty();
+        })
         .onErrorResume(TimeoutException.class, _ -> {
             log.warn("[TIMEOUT][REACTOR] Space={}, PageId={}, AttachmentName=\"{}\", ReactorTimeout exceeded",
                     spaceKey, page.id(), extracted.attachment().name());
@@ -489,6 +503,10 @@ public abstract class AbstractStreamConfluenceScanUseCase {
                 return Mono.just(buildPageItemEvent(scanId, page, content.contextText(), detection, scanProgress));
             })
             .onErrorResume(exception -> {
+                if (ChunkedPiiDetection.needsChunks(content.analysisText())) {
+                    pageState.reportError(ScanErrorKind.DETECTOR_UNAVAILABLE, "Incomplete page analysis: " + resolveErrorMessage(exception));
+                    return Mono.empty();
+                }
                 if (exception instanceof TimeoutException) {
                     return handleReactorTimeoutError(pageState, spaceKey, page, scanProgress);
                 }
@@ -623,7 +641,7 @@ public abstract class AbstractStreamConfluenceScanUseCase {
         long startTime = System.currentTimeMillis();
         ContentPiiDetection contentPiiDetection;
         try {
-            contentPiiDetection = piiDetectorClient.analyzeContent(safeContent);
+            contentPiiDetection = ChunkedPiiDetection.analyze(safeContent, piiDetectorClient::analyzeContent);
         } finally {
             inflightDetections.decrementAndGet();
         }

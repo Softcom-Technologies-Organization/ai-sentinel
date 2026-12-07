@@ -9,6 +9,12 @@ import pytest
 from pii_detector.infrastructure.detector.trio_detector import TrioDetector, enabled_trio_models
 
 
+def test_local_timeout_can_be_configured_without_overriding_explicit_deadlines(monkeypatch):
+    monkeypatch.setenv("PII_TRIO_TIMEOUT_SECONDS", "600")
+    assert TrioDetector()._timeout == 600
+    assert TrioDetector(timeout=15)._timeout == 15
+
+
 def config(source, enabled=True, threshold=0.0):
     return {f"{source}:PASSWORD": {
         "detector": source, "detector_label": "password",

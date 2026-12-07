@@ -1,0 +1,7 @@
+out*/
+dataset/
+*.jsonl
+*.sqlite*
+*.lock
+__pycache__/
+.ruff_cache/

@@ -1,0 +1,201 @@
+{
+  "_comment": "Classification criteria for a candidate span in context.",
+  "_options": {
+    "PII": "true personal PII of a natural person",
+    "INST": "valid instance, institutional/infra/system",
+    "TEST": "valid instance, test or example data",
+    "NOPE": "not an instance of the type"
+  },
+  "DEFAULT": {
+    "instructions": "Assess the highlighted default span in its surrounding text. Verify that the value is an instance of the declared type. Classify real personal, institutional and explicitly synthetic values separately. A field label, masked value or unrelated number is not a valid instance.",
+    "pii": "Genuine value tied to a natural person",
+    "inst": "Genuine organisational or machine value",
+    "test": "Explicitly fictitious example",
+    "nope": "Not a value of the declared type"
+  },
+  "SECRET": {
+    "applies_to": [
+      "PASSWORD",
+      "PASSPHRASE",
+      "AUTH_SECRET",
+      "SECRET",
+      "GENERIC_SECRET",
+      "API_KEY",
+      "CLIENT_SECRET",
+      "ACCESS_TOKEN",
+      "JWT_TOKEN",
+      "SESSION_SECRET",
+      "WEBHOOK_SECRET",
+      "PRIVATE_KEY",
+      "ENCRYPTION_KEY",
+      "CERTIFICATE_SECRET",
+      "DATABASE_CREDENTIAL",
+      "CLOUD_CREDENTIAL",
+      "GITHUB_TOKEN",
+      "HTTP_COOKIE",
+      "SOFTWARE_LICENSE",
+      "CRYPTO",
+      "IT_CREDENTIALS"
+    ],
+    "instructions": "Assess the highlighted secret span in its surrounding text. Verify that the value is an instance of the declared type. Classify real personal, institutional and explicitly synthetic values separately. A field label, masked value or unrelated number is not a valid instance.",
+    "pii": "Genuine value tied to a natural person",
+    "inst": "Genuine organisational or machine value",
+    "test": "Explicitly fictitious example",
+    "nope": "Not a value of the declared type"
+  },
+  "CARD": {
+    "applies_to": [
+      "CREDIT_CARD",
+      "CREDIT_DEBIT_CARD",
+      "PAYMENT_CARD",
+      "PAYMENT_CARD_NUMBER"
+    ],
+    "instructions": "Assess the highlighted card span in its surrounding text. Verify that the value is an instance of the declared type. Classify real personal, institutional and explicitly synthetic values separately. A field label, masked value or unrelated number is not a valid instance.",
+    "pii": "Genuine value tied to a natural person",
+    "inst": "Genuine organisational or machine value",
+    "test": "Explicitly fictitious example",
+    "nope": "Not a value of the declared type"
+  },
+  "BANK": {
+    "applies_to": [
+      "IBAN",
+      "IBAN_CODE",
+      "BANK_ACCOUNT_IDENTIFIER",
+      "ACCOUNT_NUMBER",
+      "BANK_ROUTING_NUMBER",
+      "BAN",
+      "ACCOUNT_IDENTIFIER_FINANCIAL"
+    ],
+    "instructions": "Assess the highlighted bank span in its surrounding text. Verify that the value is an instance of the declared type. Classify real personal, institutional and explicitly synthetic values separately. A field label, masked value or unrelated number is not a valid instance.",
+    "pii": "Genuine value tied to a natural person",
+    "inst": "Genuine organisational or machine value",
+    "test": "Explicitly fictitious example",
+    "nope": "Not a value of the declared type"
+  },
+  "AVS_NATIONAL_ID": {
+    "applies_to": [
+      "AVS_NUMBER",
+      "SOCIAL_SECURITY_NUMBER",
+      "SSN",
+      "NATIONAL_ID",
+      "SOCIALNUM",
+      "TAX_ID",
+      "NRP",
+      "ID_NUMBER",
+      "GOVERNMENT_ID",
+      "PERSON_IDENTIFIER",
+      "UNIQUE_ID"
+    ],
+    "instructions": "Assess the highlighted avs_national_id span in its surrounding text. Verify that the value is an instance of the declared type. Classify real personal, institutional and explicitly synthetic values separately. A field label, masked value or unrelated number is not a valid instance.",
+    "pii": "Genuine value tied to a natural person",
+    "inst": "Genuine organisational or machine value",
+    "test": "Explicitly fictitious example",
+    "nope": "Not a value of the declared type"
+  },
+  "IP": {
+    "applies_to": [
+      "IP_ADDRESS",
+      "IPV4",
+      "IPV6",
+      "IP"
+    ],
+    "instructions": "Assess the highlighted ip span in its surrounding text. Verify that the value is an instance of the declared type. Classify real personal, institutional and explicitly synthetic values separately. A field label, masked value or unrelated number is not a valid instance.",
+    "pii": "Genuine value tied to a natural person",
+    "inst": "Genuine organisational or machine value",
+    "test": "Explicitly fictitious example",
+    "nope": "Not a value of the declared type"
+  },
+  "DEVICE": {
+    "applies_to": [
+      "DEVICE_IDENTIFIER",
+      "MAC_ADDRESS",
+      "IMEI",
+      "DEVICE_ID"
+    ],
+    "instructions": "Assess the highlighted device span in its surrounding text. Verify that the value is an instance of the declared type. Classify real personal, institutional and explicitly synthetic values separately. A field label, masked value or unrelated number is not a valid instance.",
+    "pii": "Genuine value tied to a natural person",
+    "inst": "Genuine organisational or machine value",
+    "test": "Explicitly fictitious example",
+    "nope": "Not a value of the declared type"
+  },
+  "ATTRIBUTE": {
+    "applies_to": [
+      "PERSON_ATTRIBUTE",
+      "RELIGION_OR_BELIEF",
+      "RELIGIOUS_BELIEF",
+      "ETHNIC_ORIGIN",
+      "ETHNICITY",
+      "RACE",
+      "RACE_ETHNICITY",
+      "POLITICAL_OPINION",
+      "POLITICAL_VIEW",
+      "SEXUAL_ORIENTATION",
+      "SEXUALITY",
+      "HEALTH_DATA",
+      "BLOOD_TYPE",
+      "BIOMETRIC_DATA",
+      "MARITAL_STATUS",
+      "GENDER",
+      "AGE",
+      "NATIONALITY",
+      "LANGUAGE_ATTR"
+    ],
+    "instructions": "Assess the highlighted attribute span in its surrounding text. Verify that the value is an instance of the declared type. Classify real personal, institutional and explicitly synthetic values separately. A field label, masked value or unrelated number is not a valid instance.",
+    "pii": "Genuine value tied to a natural person",
+    "inst": "Genuine organisational or machine value",
+    "test": "Explicitly fictitious example",
+    "nope": "Not a value of the declared type"
+  },
+  "TECHNICAL_ID": {
+    "applies_to": [
+      "ACCOUNT_IDENTIFIER",
+      "USER_ID",
+      "ACCOUNT",
+      "LOGIN",
+      "USERNAME",
+      "CONTACT",
+      "EMAIL-like-technical"
+    ],
+    "instructions": "Assess the highlighted technical_id span in its surrounding text. Verify that the value is an instance of the declared type. Classify real personal, institutional and explicitly synthetic values separately. A field label, masked value or unrelated number is not a valid instance.",
+    "pii": "Genuine value tied to a natural person",
+    "inst": "Genuine organisational or machine value",
+    "test": "Explicitly fictitious example",
+    "nope": "Not a value of the declared type"
+  },
+  "LOCATION": {
+    "applies_to": [
+      "LOCATION",
+      "ADDRESS",
+      "HOME_ADDRESS",
+      "WORK_ADDRESS",
+      "POSTAL_ADDRESS",
+      "PHONE",
+      "PHONE_NUMBER",
+      "CONTACT_NUMBER",
+      "EMAIL",
+      "EMAIL_ADDRESS",
+      "CONTACT"
+    ],
+    "instructions": "Assess the highlighted location span in its surrounding text. Verify that the value is an instance of the declared type. Classify real personal, institutional and explicitly synthetic values separately. A field label, masked value or unrelated number is not a valid instance.",
+    "pii": "Genuine value tied to a natural person",
+    "inst": "Genuine organisational or machine value",
+    "test": "Explicitly fictitious example",
+    "nope": "Not a value of the declared type"
+  },
+  "EMPLOYMENT": {
+    "applies_to": [
+      "EMPLOYMENT",
+      "EMPLOYER",
+      "JOB_TITLE",
+      "SALARY",
+      "FUNCTION",
+      "GRADE",
+      "WORKPLACE"
+    ],
+    "instructions": "Assess the highlighted employment span in its surrounding text. Verify that the value is an instance of the declared type. Classify real personal, institutional and explicitly synthetic values separately. A field label, masked value or unrelated number is not a valid instance.",
+    "pii": "Genuine value tied to a natural person",
+    "inst": "Genuine organisational or machine value",
+    "test": "Explicitly fictitious example",
+    "nope": "Not a value of the declared type"
+  }
+}

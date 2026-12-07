@@ -28,6 +28,9 @@ public interface ScanCheckpointRepository {
      */
     Optional<ScanCheckpoint> findByScanAndSpace(String scanId, String spaceKey);
 
+    /** A legacy attachment marker can survive the durable completion of its page. */
+    boolean hasCompletedPage(String scanId, String spaceKey, String pageId);
+
     /**
      * Lists all checkpoints recorded for a scan.
      *

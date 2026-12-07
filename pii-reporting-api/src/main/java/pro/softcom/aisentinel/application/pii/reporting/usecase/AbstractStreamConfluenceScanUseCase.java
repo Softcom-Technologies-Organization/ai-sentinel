@@ -49,7 +49,6 @@ import java.util.TreeMap;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 /**
@@ -61,6 +60,7 @@ import java.util.stream.Collectors;
 @Slf4j
 public abstract class AbstractStreamConfluenceScanUseCase {
 
+    private static final int PAGE_WINDOW_SIZE = 8;
     private static final String CAUSE_PARAM = "cause";
 
     protected final ConfluenceAccessor confluenceAccessor;
@@ -260,61 +260,47 @@ public abstract class AbstractStreamConfluenceScanUseCase {
                                                                       List<ConfluencePage> pages, int analyzedOffset,
                                                                       int originalTotal, int total) {
         log.info("[SCAN][CONCURRENCY] space={} pages={} pageConcurrency={}", spaceKey, total, pageConcurrency);
-        return Flux.fromIterable(pages)
-            // index() stamps each page with its deterministic 0-based startingPosition in
-            // SOURCE order BEFORE the concurrent region, so the per-page progress
-            // index stays stable regardless of pageConcurrency. Pages run through an
-            // unordered flatMap so a finished page frees its slot at once, and their
-            // events are re-emitted in source order by inSourceOrder (checkpoint/SSE
-            // ordering). flatMapSequential used to keep a finished page in its slot
-            // until every earlier page had been emitted, which left the detector idle
-            // whenever a page with a large attachment was ahead in the space.
-            .index()
+        return Flux.range(0, Math.ceilDiv(total, PAGE_WINDOW_SIZE))
             .publishOn(Schedulers.boundedElastic())
-            // Stop feeding pages once an outage was detected: they would fail the same
-            // way, and each failure would emit events for work that was never analysed.
-            // Pages already in flight finish and are held back individually below.
-            .takeWhile(indexed -> !run.mustPause())
-            .flatMap(indexed -> {
-                int currentIndex = (int) (indexed.getT1() + 1);
-                ConfluencePage page = indexed.getT2();
-                PageScanState pageState = new PageScanState(run);
-                return toAttachmentsMono(page.id())
-                    .flatMapMany(attachments -> {
-                        ConfluencePageContext confluencePageContext = new ConfluencePageContext(run.scanId(),
-                                                                                                spaceKey,
-                                                                                                page.id(),
-                                                                                                page.title());
-                        ScanProgress scanProgress = new ScanProgress(currentIndex, analyzedOffset,
-                                                                    originalTotal, total);
-                        return processPageStream(pageState, confluencePageContext, page, attachments,
-                                                 scanProgress);
-                    })
-                    .onErrorResume(exception -> {
-                        log.error(
-                            "[ATTACHMENTS][USECASE] Erreur récupération pièces jointes page {}: {}",
-                            page.id(), exception.getMessage());
-                        // Listing attachments hits Confluence, so this is where a dropped
-                        // network or VPN shows up first — classify before falling back.
-                        pageState.reportError(ScanErrorClassifier.classify(exception),
-                                              resolveErrorMessage(exception));
-                        ScanProgress scanProgress = new ScanProgress(currentIndex, analyzedOffset,
-                                                                    originalTotal, total);
-                        return processOnePage(pageState, spaceKey, page, scanProgress);
-                    })
-                    .collectList()
-                    .map(events -> Tuples.of(indexed.getT1(), new PageBatch(pageState.hitOutage(), events)));
-            }, pageConcurrency)
-            .onErrorContinue((exception, ignoredElement) -> {
-                log.error("[USECASE] Erreur lors du traitement d'une page: {}", exception.getMessage(),
-                          exception);
-                // Last-resort net: an outage reaching this point must still pause the scan
-                // rather than be swallowed page after page.
-                run.requestPause(ScanErrorClassifier.classify(exception), resolveErrorMessage(exception));
+            .takeWhile(window -> !run.mustPause())
+            .concatMap(window -> {
+                int first = window * PAGE_WINDOW_SIZE;
+                int count = Math.min(PAGE_WINDOW_SIZE, total - first);
+                Flux<Tuple2<Integer, PageBatch>> completed = Flux.range(first, count)
+                    .takeWhile(index -> !run.mustPause())
+                    .flatMap(index -> {
+                        var progress = new ScanProgress(index + 1, analyzedOffset, originalTotal, total);
+                        return analyzePageBatch(run, spaceKey, pages.get(index), progress)
+                            .map(batch -> Tuples.of(index, batch));
+                    }, pageConcurrency);
+                return inSourceOrder(completed, first, count);
+            }, 0)
+            .onErrorResume(error -> {
+                // No event from beyond an unaccounted page can advance its checkpoint.
+                log.error("[SCAN] Incomplete page sequence in scan {} space {}", run.scanId(), spaceKey, error);
+                run.requestPause(ScanErrorKind.INCOMPLETE_PAGE, resolveErrorMessage(error));
+                return Flux.empty();
             })
-            .transform(AbstractStreamConfluenceScanUseCase::inSourceOrder)
             .takeUntil(PageBatch::incomplete)
             .concatMapIterable(PageBatch::publishable);
+    }
+
+    private Mono<PageBatch> analyzePageBatch(ScanRunState run, String spaceKey, ConfluencePage page,
+                                             ScanProgress progress) {
+        PageScanState state = new PageScanState(run);
+        var context = new ConfluencePageContext(run.scanId(), spaceKey, page.id(), page.title());
+        return Mono.defer(() -> toAttachmentsMono(page.id()))
+            .doOnError(error -> state.reportError(ScanErrorKind.NETWORK_UNAVAILABLE,
+                                                  "Could not list page attachments: " + resolveErrorMessage(error)))
+            .flatMapMany(attachments -> processPageStream(state, context, page, attachments, progress))
+            .collectList()
+            .map(events -> {
+                if (!state.hitOutage() && (events.isEmpty()
+                        || !ScanEventType.PAGE_COMPLETE.getValue().equals(events.getLast().eventType()))) {
+                    throw new IllegalStateException("Incomplete result for page index " + progress.currentIndex());
+                }
+                return new PageBatch(state.hitOutage(), events);
+            });
     }
 
     private record PageBatch(boolean incomplete, List<ConfluenceContentScanResult> events) {
@@ -325,31 +311,25 @@ public abstract class AbstractStreamConfluenceScanUseCase {
         }
     }
 
-    /**
-     * Re-emits per-page results in source order while the pages themselves finish in any order.
-     *
-     * <p>Each result is keyed by its page's source index and released once every earlier page
-     * has been released. A page dropped upstream (onErrorContinue) leaves a hole that would
-     * hold back everything behind it, so whatever is still pending when the source completes
-     * is released at that point, still in source order. The state lives inside the deferred
-     * subscription and is only touched from the serialized onNext signals, then once after
-     * completion.
-     */
-    static <T> Flux<T> inSourceOrder(Flux<Tuple2<Long, T>> completed) {
+    /** Release only a contiguous prefix. A missing final page is just as significant as a gap. */
+    static <T> Flux<T> inSourceOrder(Flux<Tuple2<Integer, T>> completed, int first, int count) {
         return Flux.defer(() -> {
-            TreeMap<Long, T> pending = new TreeMap<>();
-            AtomicLong nextIndex = new AtomicLong();
-            return completed
-                .concatMapIterable(result -> {
-                    pending.put(result.getT1(), result.getT2());
-                    List<T> released = new ArrayList<>();
-                    while (!pending.isEmpty() && pending.firstKey().longValue() == nextIndex.get()) {
-                        released.add(pending.pollFirstEntry().getValue());
-                        nextIndex.incrementAndGet();
-                    }
-                    return released;
-                })
-                .concatWith(Flux.defer(() -> Flux.fromIterable(List.copyOf(pending.values()))));
+            TreeMap<Integer, T> pending = new TreeMap<>();
+            AtomicInteger nextIndex = new AtomicInteger(first);
+            return completed.concatMapIterable(result -> {
+                int index = result.getT1();
+                if (index < nextIndex.get() || index >= first + count
+                        || pending.putIfAbsent(index, result.getT2()) != null) {
+                    throw new IllegalStateException("Unexpected page index " + index);
+                }
+                List<T> released = new ArrayList<>();
+                while (pending.containsKey(nextIndex.get())) {
+                    released.add(pending.remove(nextIndex.getAndIncrement()));
+                }
+                return released;
+            }).concatWith(Flux.defer(() -> nextIndex.get() == first + count
+                ? Flux.empty()
+                : Flux.error(new IllegalStateException("Missing page at index " + nextIndex.get()))));
         });
     }
 

@@ -18,6 +18,13 @@ import java.util.Optional;
 public interface DetectionCheckpointRepository extends
     JpaRepository<@NonNull ScanCheckpointEntity, @NonNull ScanCheckpointId> {
 
+    @Query(value = """
+        SELECT EXISTS (SELECT 1 FROM scan_events
+          WHERE scan_id = :scanId AND space_key = :spaceKey AND page_id = :pageId AND event_type = 'pageComplete')
+        """, nativeQuery = true)
+    boolean hasCompletedPage(@Param("scanId") String scanId, @Param("spaceKey") String spaceKey,
+                             @Param("pageId") String pageId);
+
     Optional<ScanCheckpointEntity> findByScanIdAndSpaceKey(String scanId, String spaceKey);
 
     List<ScanCheckpointEntity> findByScanIdOrderBySpaceKey(String scanId);
@@ -136,7 +143,7 @@ public interface DetectionCheckpointRepository extends
      *   <li><strong>last_processed_page_id:</strong> Updated only if new value is non-null and non-empty,
      *       otherwise preserves existing value to prevent regression in scan progress</li>
      *   <li><strong>last_processed_attachment_name:</strong> Updated only if new value is non-null and non-empty,
-     *       otherwise preserves existing value to maintain attachment processing state</li>
+     *       a completed page clears it, while a status-only update preserves it</li>
      *   <li><strong>status:</strong> Updated to reflect current scan state, EXCEPT when current status
      *       is PAUSED and incoming status is RUNNING (prevents race condition where in-flight scan events
      *       overwrite a user-initiated pause)</li>
@@ -167,7 +174,7 @@ public interface DetectionCheckpointRepository extends
         VALUES (:scanId, :spaceKey, :pageId, :attachmentName, :status, :progressPercentage, :updatedAt)
         ON CONFLICT (scan_id, space_key) DO UPDATE
         SET last_processed_page_id = CASE WHEN :pageId IS NOT NULL AND :pageId != '' THEN :pageId ELSE scan_checkpoints.last_processed_page_id END,
-            last_processed_attachment_name = CASE WHEN :attachmentName IS NOT NULL AND :attachmentName != '' THEN :attachmentName ELSE scan_checkpoints.last_processed_attachment_name END,
+            last_processed_attachment_name = CASE WHEN :attachmentName IS NOT NULL AND :attachmentName != '' THEN :attachmentName WHEN NULLIF(:pageId, '') IS NOT NULL THEN NULL ELSE scan_checkpoints.last_processed_attachment_name END,
             status = CASE WHEN scan_checkpoints.status = 'PAUSED' AND :status = 'RUNNING' THEN 'PAUSED' ELSE :status END,
             progress_percentage = CASE WHEN :progressPercentage IS NOT NULL THEN :progressPercentage ELSE scan_checkpoints.progress_percentage END,
             updated_at = :updatedAt

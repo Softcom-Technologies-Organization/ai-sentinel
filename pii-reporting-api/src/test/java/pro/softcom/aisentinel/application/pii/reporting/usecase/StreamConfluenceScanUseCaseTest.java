@@ -38,6 +38,7 @@ import pro.softcom.aisentinel.infrastructure.pii.reporting.adapter.out.JpaScanEv
 import pro.softcom.aisentinel.infrastructure.pii.reporting.adapter.out.event.ScanEventPublisherAdapter;
 import reactor.core.publisher.Flux;
 import reactor.test.StepVerifier;
+import reactor.util.function.Tuples;
 
 import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
@@ -49,6 +50,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -772,8 +774,8 @@ class StreamConfluenceScanUseCaseTest {
     }
 
     @Test
-    @DisplayName("streamSpace - attachment retrieval failure falls back to page processing")
-    void Should_ProcessPage_When_AttachmentsRetrievalFails() {
+    @DisplayName("An unavailable attachment list leaves the page resumable")
+    void Should_PausePage_When_AttachmentsRetrievalFails() {
         String spaceKey = "S-AERR";
         ConfluenceSpace space = new ConfluenceSpace("id", spaceKey, "t","http://test.com", "d",
             ConfluenceSpace.SpaceType.GLOBAL, ConfluenceSpace.SpaceStatus.CURRENT, new DataOwners.NotLoaded(), null);
@@ -791,27 +793,10 @@ class StreamConfluenceScanUseCaseTest {
         failing.completeExceptionally(new RuntimeException("att-fail"));
         when(confluenceAttachmentService.getPageAttachments("p-aerr")).thenReturn(failing);
 
-        when(piiDetectorClient.analyzeContent(any())).thenReturn(
-            ContentPiiDetection.builder().sensitiveDataFound(List.of()).statistics(Map.of()).build()
-        );
-
-        Flux<ConfluenceContentScanResult> flux = streamConfluenceScanUseCase.streamSpace(spaceKey)
-            .filter(ev -> List.of(
-                ScanEventType.START.toJson(),
-                ScanEventType.PAGE_START.toJson(),
-                ScanEventType.ITEM.toJson(),
-                ScanEventType.PAGE_COMPLETE.toJson(),
-                ScanEventType.COMPLETE.toJson()
-            ).contains(ev.eventType()))
-            .timeout(Duration.ofSeconds(5));
-
-        StepVerifier.create(flux)
-            .expectNextMatches(ev -> ScanEventType.START.toJson().equals(ev.eventType()))
-            .expectNextMatches(ev -> ScanEventType.PAGE_START.toJson().equals(ev.eventType()) && "p-aerr".equals(ev.pageId()))
-            .expectNextMatches(ev -> ScanEventType.ITEM.toJson().equals(ev.eventType()) && "p-aerr".equals(ev.pageId()))
-            .expectNextMatches(ev -> ScanEventType.PAGE_COMPLETE.toJson().equals(ev.eventType()) && "p-aerr".equals(ev.pageId()))
-            .expectNextMatches(ev -> ScanEventType.COMPLETE.toJson().equals(ev.eventType()))
-            .verifyComplete();
+        var events = streamConfluenceScanUseCase.streamSpace(spaceKey).collectList().block(Duration.ofSeconds(5));
+        assertThat(eventTypes(events)).doesNotContain(ScanEventType.ITEM.toJson(),
+                ScanEventType.PAGE_COMPLETE.toJson(), ScanEventType.COMPLETE.toJson());
+        assertThat(events.getLast().errorKey()).isEqualTo("error.scan.paused_network");
     }
 
     @Test
@@ -1337,13 +1322,51 @@ class StreamConfluenceScanUseCaseTest {
     }
 
     @Test
+    void slowFirstPageLimitsReadAheadToEightUntilItsCheckpointIsPublished() {
+        String space = "WINDOW";
+        var pages = java.util.stream.IntStream.rangeClosed(1, 12)
+            .mapToObj(n -> ConfluencePage.builder().id("p" + n).title("page").spaceKey(space)
+                .content(new ConfluencePage.HtmlContent("window-page-" + n)).build()).toList();
+        when(scanTimeoutConfig.getPiiDetectionTimeout()).thenReturn(Duration.ofSeconds(15));
+        when(confluenceAttachmentService.getPageAttachments(anyString()))
+            .thenReturn(CompletableFuture.completedFuture(List.of()));
+        var seventhFollower = new CountDownLatch(1);
+        var firstPublished = new AtomicBoolean();
+        when(piiDetectorClient.analyzeContent(any())).thenAnswer(call -> {
+            String text = call.getArgument(0);
+            if (text.endsWith("page-1")) assertThat(seventhFollower.await(5, TimeUnit.SECONDS)).isTrue();
+            if (text.endsWith("page-8")) seventhFollower.countDown();
+            if (text.endsWith("page-9")) assertThat(firstPublished.get()).isTrue();
+            return ContentPiiDetection.builder().sensitiveDataFound(List.of()).statistics(Map.of()).build();
+        });
+        var completed = useCaseWithConcurrency(2).runScanFlux(new ScanRunState("window-test"), space, pages, 0, 12)
+            .filter(event -> ScanEventType.PAGE_COMPLETE.toJson().equals(event.eventType()))
+            .map(ConfluenceContentScanResult::pageId)
+            .doOnNext(id -> { if ("p1".equals(id)) firstPublished.set(true); })
+            .collectList().block(Duration.ofSeconds(15));
+        assertThat(completed).containsExactlyElementsOf(pages.stream().map(ConfluencePage::id).toList());
+    }
+
+    @Test
+    void aMissingMiddleOrLastPageFailsAtTheLastContiguousIndex() {
+        var gap = Flux.just(Tuples.of(10, "later"), Tuples.of(8, "first"));
+        StepVerifier.create(AbstractStreamConfluenceScanUseCase.inSourceOrder(gap, 8, 3))
+            .expectNext("first").expectErrorMessage("Missing page at index 9").verify();
+        StepVerifier.create(AbstractStreamConfluenceScanUseCase.inSourceOrder(
+                Flux.just(Tuples.of(8, "first")), 8, 2))
+            .expectNext("first").expectErrorMessage("Missing page at index 9").verify();
+    }
+
+    @Test
     void completedAttachmentAndLaterPageAreHeldBackWhenAnEarlierPageFails() {
         String space = "CHUNK-CONCURRENT";
         var first = ConfluencePage.builder().id("large").title("large").spaceKey(space)
                 .content(new ConfluencePage.HtmlContent("large ".repeat(30000))).build();
         var later = ConfluencePage.builder().id("later").title("later").spaceKey(space)
                 .content(new ConfluencePage.HtmlContent("later page")).build();
-        stubSpaceWithPages(space, List.of(first, later));
+        when(scanTimeoutConfig.getPiiDetectionTimeout()).thenReturn(Duration.ofSeconds(30));
+        when(confluenceAttachmentService.getPageAttachments("later"))
+                .thenReturn(CompletableFuture.completedFuture(List.of()));
         var attached = new AttachmentInfo("test.txt", "txt", "text/plain", "http://file");
         when(confluenceAttachmentService.getPageAttachments("large"))
                 .thenReturn(CompletableFuture.completedFuture(List.of(attached)));
@@ -1351,6 +1374,7 @@ class StreamConfluenceScanUseCaseTest {
                 .thenReturn(CompletableFuture.completedFuture(Optional.of(new byte[]{65})));
         when(attachmentTextExtractionService.extractText(eq(attached), any()))
                 .thenReturn(Optional.of(ExtractedContent.identity("attachment text")));
+        var chunkCalls = new AtomicInteger();
         var laterFinished = new CountDownLatch(1);
         var success = ContentPiiDetection.builder().sensitiveDataFound(List.of()).statistics(Map.of())
                 .detectorRunStats(List.of(new ContentPiiDetection.DetectorRunStat(
@@ -1358,16 +1382,32 @@ class StreamConfluenceScanUseCaseTest {
         when(piiDetectorClient.analyzeContent(any())).thenAnswer(invocation -> {
             String text = invocation.getArgument(0);
             if (text.contains("later page")) laterFinished.countDown();
-            if (text.contains("large ")) {
+            if (text.contains("large ") && chunkCalls.incrementAndGet() == 2) {
                 assertThat(laterFinished.await(10, TimeUnit.SECONDS)).isTrue();
-                throw new IllegalStateException("injected failure");
+                throw new IllegalStateException("injected failure in the second chunk");
             }
             return success;
         });
-        var events = useCaseWithConcurrency(2).streamSpace(space).collectList().block();
+        var scanner = useCaseWithConcurrency(2);
+        var pages = List.of(first, later);
+        String id = "parallel-chunk-retry";
+        var events = scanner.runScanFlux(new ScanRunState(id), space, pages, 0, 2)
+            .collectList().block(Duration.ofSeconds(15));
         assertThat(eventTypes(events)).doesNotContain(ScanEventType.ATTACHMENT_ITEM.toJson(),
                 ScanEventType.ITEM.toJson(), ScanEventType.PAGE_COMPLETE.toJson(), ScanEventType.COMPLETE.toJson());
         assertThat(events.getLast().errorKey()).isEqualTo("error.scan.paused_detector");
+        assertThat(chunkCalls.get()).isEqualTo(2);
+
+        var replay = scanner.runScanFlux(new ScanRunState(id), space, pages, 0, 2)
+            .collectList().block(Duration.ofSeconds(15));
+        assertThat(replay.stream().filter(ev -> ScanEventType.PAGE_COMPLETE.toJson().equals(ev.eventType()))
+            .map(ConfluenceContentScanResult::pageId)).containsExactly("large", "later");
+        assertThat(replay.stream().filter(ev -> ScanEventType.ATTACHMENT_ITEM.toJson().equals(ev.eventType())))
+            .hasSize(1);
+        assertThat(replay.stream().filter(ev -> ScanEventType.ITEM.toJson().equals(ev.eventType())))
+            .hasSize(2);
+        assertThat(chunkCalls.get()).isEqualTo(5); // two attempted, all three replayed
+        assertThat(eventTypes(replay)).endsWith(ScanEventType.COMPLETE.toJson());
     }
 
     private List<ConfluencePage> twoScannablePages(String spaceKey) {

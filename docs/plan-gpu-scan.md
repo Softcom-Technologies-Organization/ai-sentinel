@@ -13,3 +13,10 @@ Le tag de référence est `v1.2.0-rc.3-trio`, commit `0f3e151e3521f4dbbd7701bdff
 5. Avant de remplacer les services locaux, vérifier la pause, sauvegarder PostgreSQL et tester sa restauration isolée. Comparer les points de reprise, les événements, les remédiations et les réglages par empreinte, avant et après le redémarrage. La reprise opérationnelle reste manuelle.
 
 La couverture du texte et la validation atomique du résultat sont vérifiables. La décision d’un modèle peut varier en fonction du contexte ou de la précision numérique. Une relecture des cas proches des frontières reste pertinente pour mesurer la qualité du modèle.
+
+
+## Exécution locale à deux pages
+
+L’overlay GPU local active deux pages simultanées. L’API les engage par groupes de huit au maximum et publie chaque page dès que toutes les précédentes du groupe sont complètes. Une séquence trouée ou une liste de pièces jointes illisible provoque une pause. Une reprise vérifie l’événement de fin de page avant d’interpréter un ancien marqueur de pièce jointe.
+
+Si une prédiction touche un bord artificiel, l’API cherche d’abord une détection intacte dans le chevauchement. Au besoin elle relit le texte source autour de cette position. La confirmation exige un résultat intérieur du même type couvrant toute la plage observée. Une réponse manquante, une erreur de détecteur ou une plage toujours ambiguë laisse la page à reprendre.

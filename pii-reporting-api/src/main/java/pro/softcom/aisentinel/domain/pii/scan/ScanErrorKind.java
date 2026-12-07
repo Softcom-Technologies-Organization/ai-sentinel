@@ -23,6 +23,9 @@ public enum ScanErrorKind {
     /** The data source became unreachable (network down, VPN dropped); no further item can be read. */
     NETWORK_UNAVAILABLE(ScanErrorKeys.PAUSED_NETWORK),
 
+    /** A page result is missing; later pages must be retried from the last contiguous checkpoint. */
+    INCOMPLETE_PAGE(ScanErrorKeys.UNEXPECTED),
+
     /** A failure bound to this single item; the scan carries on and the item is reported as failed. */
     ITEM_FAILURE("");
 

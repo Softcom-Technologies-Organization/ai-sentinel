@@ -267,9 +267,9 @@ class StreamConfluenceResumeScanUseCaseTest {
         verify(confluenceService, never()).getAllSpaces();
     }
 
-    @Test
-    @DisplayName("resumeAllSpaces - attachment in progress decrements analyzedOffset")
-    void Should_StartAtZeroProgress_When_AttachmentWasInProgress_OnResume() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void resumeUsesAStoredPageCompletionToResolveALegacyAttachmentMarker(boolean alreadyComplete) {
         String scanId = "SID-1";
         String spaceKey = "RS1";
         ConfluenceSpace space = new ConfluenceSpace("id", spaceKey, "t","http://test.com", "d",
@@ -286,6 +286,8 @@ class StreamConfluenceResumeScanUseCaseTest {
         when(scanCheckpointRepository.findByScan(scanId)).thenReturn(List.of(cp));
         when(scanCheckpointRepository.findByScanAndSpace(scanId, spaceKey)).thenReturn(Optional.of(cp));
 
+        when(scanCheckpointRepository.hasCompletedPage(scanId, spaceKey, "p1")).thenReturn(alreadyComplete);
+
         ConfluencePage p1 = ConfluencePage.builder().id("p1").title("P1").spaceKey(spaceKey).content(new ConfluencePage.HtmlContent("content"))
             .build();
         ConfluencePage p2 = ConfluencePage.builder().id("p2").title("P2").spaceKey(spaceKey).content(new ConfluencePage.HtmlContent("content2"))
@@ -297,12 +299,11 @@ class StreamConfluenceResumeScanUseCaseTest {
         );
 
         Flux<ConfluenceContentScanResult> flux = streamConfluenceResumeScanPort.resumeAllSpaces(scanId)
-            .filter(ev -> "start".equals(ev.eventType()))
+            .filter(ev -> "pageComplete".equals(ev.eventType()))
             .timeout(Duration.ofSeconds(5));
 
-        StepVerifier.create(flux)
-            .assertNext(ev -> assertThat(ev.analysisProgressPercentage()).isZero())
-            .verifyComplete();
+        assertThat(flux.map(ConfluenceContentScanResult::pageId).collectList().block())
+            .containsExactlyElementsOf(alreadyComplete ? List.of("p2") : List.of("p1", "p2"));
     }
 
     @Test

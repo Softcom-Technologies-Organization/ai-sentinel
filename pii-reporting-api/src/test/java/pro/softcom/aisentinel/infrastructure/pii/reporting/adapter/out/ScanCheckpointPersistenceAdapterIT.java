@@ -125,6 +125,20 @@ class ScanCheckpointPersistenceAdapterIT {
     }
 
     @Test
+    void completingAPageClearsItsOldAttachmentMarker() {
+        var cp = ScanCheckpoint.builder().scanId("marker-scan").spaceKey("SPACE")
+            .scanStatus(ScanStatus.RUNNING).lastProcessedPageId("previous")
+            .lastProcessedAttachmentName("attachment").build();
+        scanCheckpointPersistenceAdapter.save(cp);
+        scanCheckpointPersistenceAdapter.save(cp.toBuilder().lastProcessedPageId("finished")
+            .lastProcessedAttachmentName(null).build());
+        var saved = scanCheckpointPersistenceAdapter.findByScanAndSpace("marker-scan", "SPACE").orElseThrow();
+        assertThat(saved.lastProcessedPageId()).isEqualTo("finished");
+        assertThat(saved.lastProcessedAttachmentName()).isNull();
+        assertThat(scanCheckpointPersistenceAdapter.hasCompletedPage("marker-scan", "SPACE", "finished")).isFalse();
+    }
+
+    @Test
     void Should_FindByScanAndSpace_ReturnDomain_When_Existing() {
         var entity = ScanCheckpointEntity.builder()
             .scanId("scan-12")

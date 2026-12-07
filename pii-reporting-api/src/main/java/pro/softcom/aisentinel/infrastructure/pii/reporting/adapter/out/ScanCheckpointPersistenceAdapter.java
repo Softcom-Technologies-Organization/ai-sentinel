@@ -53,6 +53,11 @@ public class ScanCheckpointPersistenceAdapter implements ScanCheckpointRepositor
     }
 
     @Override
+    public boolean hasCompletedPage(String scanId, String spaceKey, String pageId) {
+        return jpaRepository.hasCompletedPage(scanId, spaceKey, pageId);
+    }
+
+    @Override
     public Optional<ScanCheckpoint> findByScanAndSpace(String scanId, String spaceKey) {
         if (isBlank(scanId) || isBlank(spaceKey)) {
             return Optional.empty();

@@ -1,5 +1,7 @@
 package pro.softcom.aisentinel.application.pii.reporting.service;
 
+import lombok.extern.slf4j.Slf4j;
+
 import pro.softcom.aisentinel.domain.pii.scan.ContentPiiDetection;
 import pro.softcom.aisentinel.domain.pii.scan.ContentPiiDetection.DetectorRunStat;
 import pro.softcom.aisentinel.domain.pii.scan.ContentPiiDetection.DetectorSource;
@@ -21,6 +23,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /** One page/attachment stays one result. No caller can publish a partially processed document. */
+@Slf4j
 public final class ChunkedPiiDetection {
     static final int CORE = 64 * 1024;
     static final int HALO = 2048;
@@ -42,9 +45,10 @@ public final class ChunkedPiiDetection {
             String window = text.substring(left, right);
             if (Thread.currentThread().isInterrupted())
                 throw new IllegalStateException("Document analysis interrupted");
-            results.accept(detect.apply(window), window, left, right < text.length());
+            results.accept(detect.apply(window), window, left, right < text.length(), null);
             start = end;
         }
+        results.resolveEdges(text, detect);
         return results.finish();
     }
 
@@ -74,6 +78,8 @@ public final class ChunkedPiiDetection {
         }
     }
 
+    private record Edge(Span span, int left, int right) {}
+
     private record Hit(SensitiveData data, DiscardedSensitiveData discarded, int margin) {}
 
     private static final class Document {
@@ -81,11 +87,11 @@ public final class ChunkedPiiDetection {
         private final Map<DetectorSource, Long> durations = new LinkedHashMap<>();
         private final Map<DetectorSource, Integer> rawFound = new EnumMap<>(DetectorSource.class);
         private final Map<DetectorSource, Integer> reported = new EnumMap<>(DetectorSource.class);
-        private final List<Span> clipped = new ArrayList<>();
+        private final List<Edge> clipped = new ArrayList<>();
         private Set<DetectorSource> expectedDetectors;
         private ContentPiiDetection first;
 
-        void accept(ContentPiiDetection result, String window, int left, boolean hasRight) {
+        void accept(ContentPiiDetection result, String window, int left, boolean hasRight, Span review) {
             Objects.requireNonNull(result, "Missing detection response");
             var sources = EnumSet.noneOf(DetectorSource.class);
             for (var stat : result.detectorRunStats()) {
@@ -104,11 +110,11 @@ public final class ChunkedPiiDetection {
             }
             for (var stat : result.detectorRunStats()) {
                 durations.merge(stat.source(), stat.durationMs(), Long::sum);
-                rawFound.merge(stat.source(), stat.entitiesFound(), Integer::sum);
+                if (review == null) rawFound.merge(stat.source(), stat.entitiesFound(), Integer::sum);
             }
-            for (var data : result.sensitiveDataFound()) add(data, null, window, left, hasRight);
+            for (var data : result.sensitiveDataFound()) add(data, null, window, left, hasRight, review);
             for (var item : result.discardedByPostfilter())
-                add(item.data(), item, window, left, hasRight);
+                add(item.data(), item, window, left, hasRight, review);
         }
 
         private void add(
@@ -116,7 +122,7 @@ public final class ChunkedPiiDetection {
                 DiscardedSensitiveData discard,
                 String window,
                 int left,
-                boolean hasRight) {
+                boolean hasRight, Span review) {
             int start = d.startingPosition(), end = d.endingPosition();
             if (start < 0
                     || end <= start
@@ -126,14 +132,16 @@ public final class ChunkedPiiDetection {
                     || !window.startsWith(d.value(), start)) {
                 throw new IllegalStateException("Detector returned an invalid document span");
             }
-            reported.merge(d.source(), 1, Integer::sum);
+            if (review == null) reported.merge(d.source(), 1, Integer::sum);
             var key = new Span(left + start, left + end, d.type());
             int margin =
                     Math.min(
                             left == 0 ? Integer.MAX_VALUE : start,
                             hasRight ? window.length() - end : Integer.MAX_VALUE);
+            if (review != null && !(key.start <= review.start && key.end >= review.end
+                    && key.type.equals(review.type))) return;
             if (margin == 0) {
-                clipped.add(key);
+                if (review == null) clipped.add(new Edge(key, left, left + window.length()));
                 return;
             }
             String context =
@@ -161,22 +169,47 @@ public final class ChunkedPiiDetection {
                     (previous, next) -> next.margin > previous.margin ? next : previous);
         }
 
-        ContentPiiDetection finish() {
-            // An edge-only prediction can be a truncated identifier. Require an intact view from
-            // its neighbour.
-            for (var cut : clipped) {
-                boolean covered =
-                        hits
-                                .headMap(new Span(cut.start, Integer.MAX_VALUE, ""), true)
-                                .descendingMap()
-                                .entrySet()
-                                .stream()
-                                .anyMatch(e ->
-                                        e.getKey().type.equals(cut.type)
-                                                && e.getKey().end >= cut.end);
-                if (!covered)
-                    throw new IllegalStateException("Unresolved detection at a chunk boundary");
+        private boolean covered(Span cut) {
+            return hits.headMap(new Span(cut.start, Integer.MAX_VALUE, ""), true).descendingMap().entrySet().stream()
+                    .anyMatch(e -> e.getKey().type.equals(cut.type) && e.getKey().end >= cut.end);
+        }
+
+        void resolveEdges(String text, Function<String, ContentPiiDetection> detect) {
+            int reviewed = 0;
+            for (Edge edge : clipped) {
+                Span cut = edge.span;
+                if (covered(cut)) continue;
+                reviewed++;
+                // Recenter on the actual source, then extend the original view to preserve the
+                // tokenization/context of the model that first reported the edge.
+                for (int margin : new int[] {HALO, 96, CORE / 2}) {
+                    if (probe(text, detect, cut, (long) cut.start - margin, (long) cut.end + margin)) break;
+                }
+                if (covered(cut)) continue;
+                for (int extra : new int[] {1, 8, 64, HALO}) {
+                    long left = edge.left == cut.start ? (long) edge.left - extra : edge.left;
+                    long right = edge.right == cut.end ? (long) edge.right + extra : edge.right;
+                    if (probe(text, detect, cut, left, right)) break;
+                }
+                if (!covered(cut)) throw new IllegalStateException("Unresolved detection at a chunk boundary"
+                        + " (type=" + cut.type + ", UTF-16 range=" + cut.start + ".." + cut.end + ")");
             }
+            if (reviewed > 0) log.info("[CHUNKS] Confirmed {} edge span(s) in source context, documentChars={}",
+                    reviewed, text.length());
+        }
+
+        private boolean probe(String text, Function<String, ContentPiiDetection> detect, Span cut,
+                              long proposedLeft, long proposedRight) {
+            if (Thread.currentThread().isInterrupted()) throw new IllegalStateException("Document analysis interrupted");
+            int left = beforeSurrogate(text, (int) Math.max(0, proposedLeft));
+            int right = (int) Math.min(text.length(), proposedRight);
+            if (beforeSurrogate(text, right) != right) right++;
+            String window = text.substring(left, right);
+            accept(detect.apply(window), window, left, right < text.length(), cut);
+            return covered(cut);
+        }
+
+        ContentPiiDetection finish() {
             List<SensitiveData> kept = new ArrayList<>();
             List<DiscardedSensitiveData> discarded = new ArrayList<>();
             Map<DetectorSource, Integer> counts = new EnumMap<>(DetectorSource.class);

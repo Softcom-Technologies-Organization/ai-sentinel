@@ -20,9 +20,21 @@ import java.util.concurrent.atomic.AtomicInteger;
 class ChunkedPiiDetectionGpuIT {
     @Test
     void scansLargeUnicodeDocumentThroughRealGrpcAndRecoversItsWitnesses() {
+        verifyDocument(Integer.parseInt(System.getenv().getOrDefault("PII_GPU_TEST_LENGTH", "21492003")));
+    }
+
+    @Test
+    void twoConcurrentDocumentsKeepAllTheirWitnesses() throws Exception {
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> verifyDocument(356401));
+            var second = pool.submit(() -> verifyDocument(421337));
+            first.get(3, java.util.concurrent.TimeUnit.MINUTES);
+            second.get(3, java.util.concurrent.TimeUnit.MINUTES);
+        }
+    }
+
+    private void verifyDocument(int length) {
         int port = Integer.parseInt(System.getenv("PII_GPU_TEST_PORT"));
-        int length =
-                Integer.parseInt(System.getenv().getOrDefault("PII_GPU_TEST_LENGTH", "21492003"));
         var channel = ManagedChannelBuilder.forAddress("127.0.0.1", port).usePlaintext().build();
         var meters = new SimpleMeterRegistry();
         try {

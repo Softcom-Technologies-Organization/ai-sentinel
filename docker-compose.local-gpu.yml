@@ -13,7 +13,7 @@ services:
       PII_TRIO_DEVICE: cuda
       PII_TRIO_TIMEOUT_SECONDS: "600"
   pii-reporting-api:
-    image: ai-sentinel-reporting-api:local-gpu-chunks
+    image: ai-sentinel-reporting-api:local-gpu-parallel2
     pull_policy: never
     build:
       context: .
@@ -21,7 +21,7 @@ services:
       labels:
         org.opencontainers.image.revision: ${AI_SENTINEL_REVISION:-local-working-tree}
     environment:
-      PII_SCAN_PAGE_CONCURRENCY: "1"
+      PII_SCAN_PAGE_CONCURRENCY: "2"
   pii-reporting-ui:
     image: ai-sentinel-reporting-ui:local-fp-counters
     pull_policy: never

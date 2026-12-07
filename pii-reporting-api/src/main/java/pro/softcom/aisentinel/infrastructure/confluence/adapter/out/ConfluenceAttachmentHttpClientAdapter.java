@@ -81,20 +81,18 @@ public class ConfluenceAttachmentHttpClientAdapter implements ConfluenceAttachme
                     logger.info("jsonNode read in {} ms", System.currentTimeMillis() - t1);
                     JsonNode results = root.get(RESULTS_FIELD);
                     if (results == null || !results.isArray()) {
-                        return List.of();
+                        throw new IllegalStateException("Missing Confluence attachment list");
                     }
                     return mapResultsToAttachments(results);
                 } catch (Exception e) {
-                    logger.error("Erreur lors de la désérialisation des pièces jointes", e);
-                    return List.of();
+                    throw new IllegalStateException("Invalid Confluence attachment list", e);
                 }
             }
             if (response.statusCode() == 404) {
                 logger.warn("Aucune pièce jointe ou page non trouvée: {}", pageId);
                 return List.of();
             }
-            logger.error("Erreur lors de la récupération des pièces jointes: {}", response.statusCode());
-            return List.of();
+            throw new IllegalStateException("Confluence attachment list returned HTTP " + response.statusCode());
         });
     }
 

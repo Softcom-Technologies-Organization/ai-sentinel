@@ -144,6 +144,7 @@ public class StreamConfluenceResumeScanUseCase extends
         String scanId = run.scanId();
         try {
             var scanCheckpoint = scanCheckpointRepository.findByScanAndSpace(scanId, space.key())
+                .map(this::resumeCheckpoint)
                 .orElse(null);
             Flux<ConfluenceContentScanResult> empty = checkScanCompletionAndGenerateFlux(scanCheckpoint);
             return Objects.requireNonNullElseGet(empty, () -> Mono.fromFuture(
@@ -171,6 +172,15 @@ public class StreamConfluenceResumeScanUseCase extends
             run.requestPause(ScanErrorClassifier.classify(exception), resolveErrorMessage(exception));
             return buildErrorScanResultFlux(run, space, exception);
         }
+    }
+
+    private ScanCheckpoint resumeCheckpoint(ScanCheckpoint checkpoint) {
+        if (checkpoint.scanStatus() != ScanStatus.COMPLETED && checkpoint.lastProcessedAttachmentName() != null
+                && checkpoint.lastProcessedPageId() != null && scanCheckpointRepository.hasCompletedPage(
+                        checkpoint.scanId(), checkpoint.spaceKey(), checkpoint.lastProcessedPageId())) {
+            return checkpoint.toBuilder().lastProcessedAttachmentName(null).build();
+        }
+        return checkpoint;
     }
 
     private static Flux<ConfluenceContentScanResult> checkScanCompletionAndGenerateFlux(

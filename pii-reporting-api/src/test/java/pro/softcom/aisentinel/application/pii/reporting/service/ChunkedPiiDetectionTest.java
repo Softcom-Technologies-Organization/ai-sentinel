@@ -107,6 +107,26 @@ class ChunkedPiiDetectionTest {
     }
 
     @Test
+    void readsOriginalContextAgainBeforeAcceptingAnEdge() {
+        int end = SIZE + ChunkedPiiDetection.HALO;
+        String text = "x".repeat(end - 4) + "MARKLONG" + "x".repeat(SIZE);
+        var calls = new AtomicInteger();
+        var result = ChunkedPiiDetection.analyze(text, w -> {
+            int n = calls.incrementAndGet();
+            int pos = w.indexOf("MARK");
+            String value = n == 1 ? "MARK" : "MARKLONG";
+            var found = pos < 0 || n == 2 ? List.<SensitiveData>of()
+                : List.of(new SensitiveData("TEST", "test", value, "", pos, pos + value.length(), 1.0, "", REGEX));
+            return ContentPiiDetection.builder().sensitiveDataFound(found)
+                .detectorRunStats(List.of(new DetectorRunStat(REGEX, 1, found.size(), 0, ""))).build();
+        });
+        assertTrue(calls.get() >= 4);
+        assertEquals(1, result.sensitiveDataFound().size());
+        assertEquals("MARKLONG", result.sensitiveDataFound().getFirst().value());
+        assertEquals(end - 4, result.sensitiveDataFound().getFirst().startingPosition());
+    }
+
+    @Test
     void retainsUniqueDiscardedEvidenceAndRejectsUnresolvedClipping() {
         String text = "a".repeat(SIZE - 2) + MARK + "b".repeat(SIZE);
         var result =
@@ -128,12 +148,14 @@ class ChunkedPiiDetectionTest {
                         });
         assertEquals(1, result.discardedByPostfilter().size());
         assertEquals(SIZE - 2, result.discardedByPostfilter().getFirst().data().startingPosition());
+        var calls = new AtomicInteger();
         assertThrows(
                 IllegalStateException.class,
                 () ->
                         ChunkedPiiDetection.analyze(
                                 text,
                                 w -> {
+                                    if (calls.incrementAndGet() > 1) return response(w);
                                     var edge =
                                             new SensitiveData(
                                                     "TEST",

@@ -77,7 +77,7 @@ class ConfluenceAttachmentHttpClientAdapterTest {
     }
 
     @Test
-    void Should_ReturnEmpty_When_ResponseErrorOrParseFailure() throws Exception {
+    void onlyNotFoundIsAnEmptyAttachmentList() throws Exception {
         var r404 = mock(HttpResponse.class);
         when(r404.statusCode()).thenReturn(404);
         var r500 = mock(HttpResponse.class);
@@ -93,8 +93,10 @@ class ConfluenceAttachmentHttpClientAdapterTest {
 
         SoftAssertions softly = new SoftAssertions();
         softly.assertThat(confluenceAttachmentService.getPageAttachments("1").get()).isEmpty();
-        softly.assertThat(confluenceAttachmentService.getPageAttachments("1").get()).isEmpty();
-        softly.assertThat(confluenceAttachmentService.getPageAttachments("1").get()).isEmpty();
+        softly.assertThatThrownBy(() -> confluenceAttachmentService.getPageAttachments("1").join())
+            .hasRootCauseMessage("Confluence attachment list returned HTTP 500");
+        softly.assertThatThrownBy(() -> confluenceAttachmentService.getPageAttachments("1").join())
+            .hasCauseInstanceOf(IllegalStateException.class);
         softly.assertAll();
     }
 

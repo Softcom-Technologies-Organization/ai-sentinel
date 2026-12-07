@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
  * Fine-grained checkpoint to resume scanning inside a space at page/attachment level.
  * Business goal: allow resuming a scan after interruption without reprocessing already analyzed items.
  */
-@Builder
+@Builder(toBuilder = true)
 public record ScanCheckpoint(
     String scanId,
     String spaceKey,

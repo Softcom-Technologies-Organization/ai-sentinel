@@ -291,8 +291,9 @@ export class PiiObfuscationComponent {
   }
 
   percentOfTotal(part: number): number {
-    const total = this.totals()?.total ?? 0;
-    return total > 0 ? (part / total) * 100 : 0;
+    const totals = this.totals();
+    const reviewedAndPending = totals ? totals.total + totals.falsePositive : 0;
+    return reviewedAndPending > 0 ? (part / reviewedAndPending) * 100 : 0;
   }
 
   onSearchInput(event: Event): void {

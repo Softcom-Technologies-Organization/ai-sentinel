@@ -163,7 +163,7 @@ public class QueryRemediationFindingsUseCase implements QueryRemediationFindings
 
     private static boolean matchesStatusFilter(FindingRemediationStatus status, StatusFilter filter) {
         return switch (filter) {
-            case ALL -> true;
+            case ALL -> status != FindingRemediationStatus.FALSE_POSITIVE;
             case PENDING -> status == FindingRemediationStatus.PENDING;
             case HANDLED -> status == FindingRemediationStatus.REDACTED
                     || status == FindingRemediationStatus.MANUALLY_HANDLED;
@@ -178,7 +178,7 @@ public class QueryRemediationFindingsUseCase implements QueryRemediationFindings
                 + countByStatus(visible, FindingRemediationStatus.MANUALLY_HANDLED);
         long falsePositive = countByStatus(visible, FindingRemediationStatus.FALSE_POSITIVE);
         long proposed = countByStatus(visible, FindingRemediationStatus.PROPOSED_FALSE_POSITIVE);
-        return new RemediationTotals(pending, handled, falsePositive, proposed, visible.size());
+        return new RemediationTotals(pending, handled, falsePositive, proposed, visible.size() - falsePositive);
     }
 
     private static long countByStatus(List<StatusedFinding> findings, FindingRemediationStatus status) {

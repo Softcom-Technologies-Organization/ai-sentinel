@@ -12,8 +12,10 @@ import pro.softcom.aisentinel.domain.pii.reporting.ConfluenceContentScanResult;
 import pro.softcom.aisentinel.domain.pii.reporting.DetectedPersonallyIdentifiableInformation;
 import pro.softcom.aisentinel.domain.pii.reporting.PersonallyIdentifiableInformationSeverity;
 import pro.softcom.aisentinel.domain.pii.reporting.SeverityCounts;
+import pro.softcom.aisentinel.domain.pii.scan.ContentPiiDetection.DetectorSource;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,13 +34,12 @@ import java.util.stream.Collectors;
  * <ul>
  *   <li>{@link #excludeFalsePositives} strips false-positive detections from each item, recomputes
  *       the per-item severity/type summaries and drops items left with no detection;</li>
- *   <li>{@link #falsePositiveDelta} returns, per space, how many detections (occurrences) by
- *       severity were flagged false positive, so the pre-aggregated severity counters can be
- *       decremented to stay consistent with the filtered items.</li>
+ *   <li>{@link #correctCounts} subtracts occurrences from the severity and type counters
+ *       before the dashboard calculates totals, filters, sorting and facets.</li>
  * </ul>
  *
- * <p>Both operations short-circuit when a space has no false-positive row (the common case), so the
- * read path pays no extra cost unless false positives actually exist.</p>
+ * <p>Summary reads load scan events only for spaces with confirmed false positives or
+ * incomplete type aggregates.</p>
  *
  * <p>The join is fail-open: if the remediation projection cannot be read, the affected space is left
  * unfiltered (and its counters undecremented) rather than hiding genuine PII.</p>
@@ -78,56 +79,70 @@ public class FalsePositiveDetectionFilter {
     }
 
     /**
-     * Number of false-positive detections, by severity, for a space within a scan. Used to
-     * decrement the pre-aggregated severity counters so they match the filtered item list. Returns
-     * zero when the space has no false-positive row (or when the projection/events cannot be read).
-     *
-     * <p>Occurrences are bucketed by the severity <em>frozen on the finding's remediation row</em>,
-     * not by re-deriving it at read time, so the decrement targets the same bucket the counter was
-     * built from and is not perturbed by a later severity re-classification.</p>
+     * Net counts for a scan and space. Older scans can have missing type aggregates, so use
+     * their stored detections to fill that breakdown. Keep the original severity buckets:
+     * a type may have been reclassified after the scan was recorded.
      */
-    public SeverityCounts falsePositiveDelta(String scanId, String spaceKey) {
-        if (scanId == null || spaceKey == null) {
-            return SeverityCounts.zero();
+    public DetectionCounts correctCounts(String scanId, String spaceKey,
+                                         SeverityCounts severity, Map<String, Integer> types) {
+        DetectionCounts original = new DetectionCounts(severity, types);
+        if (scanId == null || spaceKey == null || (severity.total() == 0 && types.isEmpty())) {
+            return original;
         }
-        Map<String, PersonallyIdentifiableInformationSeverity> severityByFindingId =
-                falsePositiveRows(spaceKey).stream()
-                        .collect(Collectors.toMap(FindingRemediation::findingId, FindingRemediation::severity,
-                                (first, second) -> first));
-        if (severityByFindingId.isEmpty()) {
-            return SeverityCounts.zero();
+
+        boolean rebuildTypes = severity.total() != types.values().stream().mapToInt(Integer::intValue).sum();
+        Map<String, PersonallyIdentifiableInformationSeverity> severityByFindingId = new HashMap<>();
+        for (FindingRemediation row : falsePositiveRows(spaceKey)) {
+            severityByFindingId.putIfAbsent(row.findingId(), row.severity());
         }
+        if (!rebuildTypes && severityByFindingId.isEmpty()) {
+            return original;
+        }
+
         try {
-            return countFalsePositiveOccurrences(scanId, spaceKey, severityByFindingId);
+            var removedBySeverity = new EnumMap<PersonallyIdentifiableInformationSeverity, Integer>(
+                    PersonallyIdentifiableInformationSeverity.class);
+            Map<String, Integer> netTypes = new HashMap<>();
+            Set<String> falsePositiveIds = severityByFindingId.keySet();
+            for (ConfluenceContentScanResult event :
+                    scanResultQuery.listItemEventsEncryptedByScanIdAndSpaceKey(scanId, spaceKey)) {
+                for (DetectedPersonallyIdentifiableInformation detection : detectionsOf(event)) {
+                    String id = falsePositiveIds.isEmpty() ? null : findingResolver.stableFindingId(event, detection);
+                    String type = detection.piiType();
+                    if (id != null && falsePositiveIds.contains(id)) {
+                        removedBySeverity.merge(severityByFindingId.get(id), 1, Integer::sum);
+                    } else if (type != null) {
+                        netTypes.merge(type, 1, Integer::sum);
+                    }
+                }
+            }
+            SeverityCounts netSeverity = new SeverityCounts(
+                    Math.max(0, severity.high() - removedBySeverity.getOrDefault(
+                            PersonallyIdentifiableInformationSeverity.HIGH, 0)),
+                    Math.max(0, severity.medium() - removedBySeverity.getOrDefault(
+                            PersonallyIdentifiableInformationSeverity.MEDIUM, 0)),
+                    Math.max(0, severity.low() - removedBySeverity.getOrDefault(
+                            PersonallyIdentifiableInformationSeverity.LOW, 0)));
+            return new DetectionCounts(netSeverity, Map.copyOf(netTypes));
         } catch (Exception failure) {
-            log.warn("[FP_FILTER] Could not compute false-positive counter delta for space {}: {} "
-                    + "— leaving counters undecremented", spaceKey, failure.getMessage());
-            return SeverityCounts.zero();
+            log.warn("[FP_FILTER] Could not correct detection counts for space {}: {}", spaceKey, failure.getMessage());
+            return original;
         }
     }
 
-    private SeverityCounts countFalsePositiveOccurrences(String scanId, String spaceKey,
-            Map<String, PersonallyIdentifiableInformationSeverity> severityByFindingId) {
-        int high = 0;
-        int medium = 0;
-        int low = 0;
-        for (ConfluenceContentScanResult event :
-                scanResultQuery.listItemEventsEncryptedByScanIdAndSpaceKey(scanId, spaceKey)) {
-            for (DetectedPersonallyIdentifiableInformation detection : detectionsOf(event)) {
-                String findingId = findingResolver.stableFindingId(event, detection);
-                PersonallyIdentifiableInformationSeverity severity =
-                        findingId == null ? null : severityByFindingId.get(findingId);
-                if (severity == null) {
-                    continue;
-                }
-                switch (severity) {
-                    case HIGH -> high++;
-                    case MEDIUM -> medium++;
-                    case LOW -> low++;
-                }
-            }
-        }
-        return new SeverityCounts(high, medium, low);
+    public record DetectionCounts(SeverityCounts severity, Map<String, Integer> types) {}
+
+    /**
+     * Counts final detections attributed to each detector, using the same exclusion as the item list.
+     */
+    public Map<String, Integer> retainedDetectionsByDetector(String scanId, String spaceKey) {
+        List<ConfluenceContentScanResult> items =
+                scanResultQuery.listItemEventsEncryptedByScanIdAndSpaceKey(scanId, spaceKey);
+        return excludeFalsePositives(items).stream()
+                .flatMap(item -> detectionsOf(item).stream())
+                .collect(Collectors.groupingBy(
+                        hit -> (hit.source() == null ? DetectorSource.UNKNOWN_SOURCE : hit.source()).name(),
+                        Collectors.summingInt(hit -> 1)));
     }
 
     private List<FindingRemediation> falsePositiveRows(String spaceKey) {

@@ -101,7 +101,8 @@ public class ScanReportingUseCase implements ScanReportingPort {
         try {
             Optional<LastScanMeta> meta = scanResultQuery.findLatestScan();
             if (meta.isEmpty()) return List.of();
-            return scanResultQuery.listItemEventsEncrypted(meta.get().scanId());
+            return falsePositiveFilter.excludeFalsePositives(
+                    scanResultQuery.listItemEventsEncrypted(meta.get().scanId()));
         } catch (Exception ex) {
             log.warn("[LAST_SCAN] Failed to get latest scan items: {}", ex.getMessage());
             return List.of();
@@ -166,6 +167,7 @@ public class ScanReportingUseCase implements ScanReportingPort {
                     piiTypeByKey.getOrDefault(c.spaceKey(), Map.of()),
                     scanId
                 ))
+                .map(this::withNetDetectionCounts)
                 .toList();
 
             // 4) Find most recent timestamp
@@ -231,7 +233,15 @@ public class ScanReportingUseCase implements ScanReportingPort {
                 spaceNames.get(key), severityByKey.getOrDefault(key, SeverityCounts.zero()),
                 piiTypeByKey.getOrDefault(key, Map.of())));
         }
-        return spaces;
+        return spaces.stream().map(this::withNetDetectionCounts).toList();
+    }
+
+    private SpaceSummary withNetDetectionCounts(SpaceSummary space) {
+        var counts = falsePositiveFilter.correctCounts(
+                space.scanId(), space.spaceKey(), space.severityCounts(), space.piiTypeCounts());
+        return new SpaceSummary(space.spaceKey(), space.status(), space.progressPercentage(),
+                space.pagesDone(), space.attachmentsDone(), space.lastEventAt(), space.spaceName(),
+                counts.severity(), counts.types(), space.scanId());
     }
 
     private SpaceSummary buildSpaceSummary(String key, ScanCheckpoint checkpoint,

@@ -50,13 +50,14 @@ class ScanReportingUseCaseUnitTest {
     @Mock
     private ScanPiiTypeCountService piiTypeCountService;
 
-    @Mock
-    private FalsePositiveDetectionFilter falsePositiveFilter;
 
     private ScanReportingUseCase useCase;
 
     @BeforeEach
     void setUp() {
+        var store = org.mockito.Mockito.mock(
+                pro.softcom.aisentinel.application.pii.remediation.port.out.FindingRemediationStore.class);
+        var falsePositiveFilter = new FalsePositiveDetectionFilter(store, null, null, scanResultQuery);
         useCase = new ScanReportingUseCase(scanResultQuery, checkpointRepo, spaceRepository,
                 severityCountService, piiTypeCountService, falsePositiveFilter);
     }

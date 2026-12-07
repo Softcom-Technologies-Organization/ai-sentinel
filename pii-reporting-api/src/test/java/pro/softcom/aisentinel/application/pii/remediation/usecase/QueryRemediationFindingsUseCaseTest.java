@@ -346,10 +346,18 @@ class QueryRemediationFindingsUseCaseTest {
             assertSoftly(softly -> {
                 softly.assertThat(groupByKey(result, "EMAIL").selectedCount()).isEqualTo(1);
                 softly.assertThat(groupByKey(result, "EMAIL").masterState()).isEqualTo(MasterState.ALL);
-                softly.assertThat(viewById(result, emailP2Id).selected()).isFalse();
-                softly.assertThat(viewById(result, emailP2Id).status())
-                        .isEqualTo(FindingRemediationStatus.FALSE_POSITIVE);
+                softly.assertThat(allViews(result)).extracting(RemediationFindingView::findingId)
+                        .doesNotContain(emailP2Id);
+                softly.assertThat(result.totals().total()).isEqualTo(4);
+                softly.assertThat(result.totals().falsePositive()).isEqualTo(1);
             });
+
+            RemediationFindingsResult falsePositives = useCase.search(
+                    query().statusFilter(StatusFilter.FALSE_POSITIVE)
+                            .selection(selection().piiTypes(List.of("EMAIL")).build()).build());
+            assertThat(allViews(falsePositives)).extracting(RemediationFindingView::findingId)
+                    .containsExactly(emailP2Id);
+            assertThat(viewById(falsePositives, emailP2Id).selected()).isFalse();
         }
     }
 

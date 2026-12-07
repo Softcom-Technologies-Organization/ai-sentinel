@@ -197,8 +197,10 @@ public class ApplicationUseCasesConfig {
     public GetScanSpaceStatsPort getScanSpaceStatsPort(
             ScanCheckpointRepository scanCheckpointRepository,
             ScanSpaceStatsRepository scanSpaceStatsRepository,
-            FailedScanItemQuery failedScanItemQuery) {
-        return new GetScanSpaceStatsUseCase(scanCheckpointRepository, scanSpaceStatsRepository, failedScanItemQuery);
+            FailedScanItemQuery failedScanItemQuery,
+            FalsePositiveDetectionFilter falsePositiveDetectionFilter) {
+        return new GetScanSpaceStatsUseCase(scanCheckpointRepository, scanSpaceStatsRepository,
+                failedScanItemQuery, falsePositiveDetectionFilter);
     }
 
     @Bean

@@ -145,10 +145,14 @@ class FalsePositiveDetectionFilterTest {
         when(scanResultQuery.listItemEventsEncryptedByScanIdAndSpaceKey(SCAN_ID, SPACE))
                 .thenReturn(List.of(page));
 
-        SeverityCounts delta = filter.falsePositiveDelta(SCAN_ID, SPACE);
+        var corrected = filter.correctCounts(SCAN_ID, SPACE,
+                new SeverityCounts(1, 0, 2), Map.of("EMAIL", 2, "IBAN", 1));
 
         // Both EMAIL occurrences (LOW) are counted; the genuine IBAN is not.
-        assertThat(delta).isEqualTo(new SeverityCounts(0, 0, 2));
+        assertThat(corrected.severity()).isEqualTo(new SeverityCounts(1, 0, 0));
+        assertThat(corrected.types()).isEqualTo(Map.of("IBAN", 1));
+        assertThat(filter.correctCounts(SCAN_ID, SPACE,
+                new SeverityCounts(1, 0, 2), Map.of()).types()).isEqualTo(Map.of("IBAN", 1));
     }
 
     @Test
@@ -157,9 +161,10 @@ class FalsePositiveDetectionFilterTest {
         when(findingRemediationStore.findBySpace(SPACE, Set.of(FindingRemediationStatus.FALSE_POSITIVE)))
                 .thenReturn(List.of());
 
-        SeverityCounts delta = filter.falsePositiveDelta(SCAN_ID, SPACE);
+        var corrected = filter.correctCounts(SCAN_ID, SPACE,
+                new SeverityCounts(0, 0, 1), Map.of("EMAIL", 1));
 
-        assertThat(delta).isEqualTo(SeverityCounts.zero());
+        assertThat(corrected.severity()).isEqualTo(new SeverityCounts(0, 0, 1));
         verify(scanResultQuery, never()).listItemEventsEncryptedByScanIdAndSpaceKey(any(), any());
     }
 
@@ -175,9 +180,11 @@ class FalsePositiveDetectionFilterTest {
         when(scanResultQuery.listItemEventsEncryptedByScanIdAndSpaceKey(SCAN_ID, SPACE))
                 .thenReturn(List.of(page));
 
-        SeverityCounts delta = filter.falsePositiveDelta(SCAN_ID, SPACE);
+        var corrected = filter.correctCounts(SCAN_ID, SPACE,
+                new SeverityCounts(1, 0, 0), Map.of("EMAIL", 1));
 
-        assertThat(delta).isEqualTo(new SeverityCounts(1, 0, 0));
+        assertThat(corrected.severity()).isEqualTo(SeverityCounts.zero());
+        assertThat(corrected.types()).isEmpty();
     }
 
     @Test
@@ -190,7 +197,9 @@ class FalsePositiveDetectionFilterTest {
 
         assertSoftly(softly -> {
             softly.assertThat(filter.excludeFalsePositives(List.of(page))).containsExactly(page);
-            softly.assertThat(filter.falsePositiveDelta(SCAN_ID, SPACE)).isEqualTo(SeverityCounts.zero());
+            softly.assertThat(filter.correctCounts(SCAN_ID, SPACE,
+                    new SeverityCounts(0, 0, 1), Map.of("EMAIL", 1)).severity())
+                    .isEqualTo(new SeverityCounts(0, 0, 1));
         });
     }
 

@@ -8,6 +8,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import pro.softcom.aisentinel.application.pii.reporting.port.out.FailedScanItemQuery;
 import pro.softcom.aisentinel.application.pii.reporting.port.out.ScanSpaceStatsRepository;
+import pro.softcom.aisentinel.application.pii.reporting.service.FalsePositiveDetectionFilter;
 import pro.softcom.aisentinel.application.pii.scan.port.out.ScanCheckpointRepository;
 import pro.softcom.aisentinel.domain.pii.reporting.FailedScanItem;
 import pro.softcom.aisentinel.domain.pii.reporting.FailedScanItem.ItemType;
@@ -17,6 +18,7 @@ import pro.softcom.aisentinel.domain.pii.reporting.ScanSpaceStats;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,11 +41,14 @@ class GetScanSpaceStatsUseCaseTest {
     @Mock
     private FailedScanItemQuery failedScanItemQuery;
 
+    @Mock
+    private FalsePositiveDetectionFilter falsePositiveFilter;
+
     private GetScanSpaceStatsUseCase useCase;
 
     @BeforeEach
     void setUp() {
-        useCase = new GetScanSpaceStatsUseCase(checkpointRepository, statsRepository, failedScanItemQuery);
+        useCase = new GetScanSpaceStatsUseCase(checkpointRepository, statsRepository, failedScanItemQuery, falsePositiveFilter);
     }
 
     private static ScanSpaceStats baseStats() {
@@ -89,6 +94,8 @@ class GetScanSpaceStatsUseCaseTest {
         when(statsRepository.findStats(SCAN_ID, SPACE_KEY)).thenReturn(Optional.of(baseStats()));
         List<ScanDetectorStat> detectors = List.of(new ScanDetectorStat("MINISTRAL", 12, 1_730_000L, 520_000L, 0, 0, null));
         when(statsRepository.findDetectorStats(SCAN_ID, SPACE_KEY)).thenReturn(detectors);
+        when(falsePositiveFilter.retainedDetectionsByDetector(SCAN_ID, SPACE_KEY))
+            .thenReturn(Map.of("MINISTRAL", 9));
         List<FailedScanItem> failed = List.of(new FailedScanItem(ItemType.PAGE, "Broken page"));
         when(failedScanItemQuery.findFailedItems(SCAN_ID, SPACE_KEY, GetScanSpaceStatsUseCase.MAX_FAILED_ITEMS))
             .thenReturn(failed);
@@ -97,7 +104,7 @@ class GetScanSpaceStatsUseCaseTest {
 
         assertThat(result.scanId()).isEqualTo(SCAN_ID);
         assertThat(result.pagesScanned()).isEqualTo(42);
-        assertThat(result.detectorStats()).isEqualTo(detectors);
+        assertThat(result.detectorStats()).containsExactly(new ScanDetectorStat("MINISTRAL", 9, 1_730_000L, 520_000L, 0, 0, null));
         assertThat(result.failedItems()).isEqualTo(failed);
         assertThat(result.durationMs()).isEqualTo(754_000L);
     }

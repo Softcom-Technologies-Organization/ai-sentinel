@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import pro.softcom.aisentinel.application.pii.reporting.port.in.GetScanSpaceStatsPort;
 import pro.softcom.aisentinel.application.pii.reporting.port.out.FailedScanItemQuery;
 import pro.softcom.aisentinel.application.pii.reporting.port.out.ScanSpaceStatsRepository;
+import pro.softcom.aisentinel.application.pii.reporting.service.FalsePositiveDetectionFilter;
 import pro.softcom.aisentinel.application.pii.scan.port.out.ScanCheckpointRepository;
 import pro.softcom.aisentinel.domain.pii.reporting.FailedScanItem;
 import pro.softcom.aisentinel.domain.pii.reporting.ScanCheckpoint;
@@ -31,6 +32,7 @@ public class GetScanSpaceStatsUseCase implements GetScanSpaceStatsPort {
     private final ScanCheckpointRepository checkpointRepository;
     private final ScanSpaceStatsRepository statsRepository;
     private final FailedScanItemQuery failedScanItemQuery;
+    private final FalsePositiveDetectionFilter falsePositiveFilter;
 
     @Override
     public Optional<ScanSpaceStats> getLatestSpaceStats(String spaceKey) {
@@ -51,7 +53,7 @@ public class GetScanSpaceStatsUseCase implements GetScanSpaceStatsPort {
     }
 
     private ScanSpaceStats enrich(ScanSpaceStats stats, String scanId, String spaceKey) {
-        List<ScanDetectorStat> detectorStats = statsRepository.findDetectorStats(scanId, spaceKey);
+        List<ScanDetectorStat> detectorStats = retainedDetectorStats(scanId, spaceKey);
         List<FailedScanItem> failedItems = failedScanItemQuery.findFailedItems(scanId, spaceKey, MAX_FAILED_ITEMS);
         return new ScanSpaceStats(
             stats.scanId(),
@@ -66,5 +68,25 @@ public class GetScanSpaceStatsUseCase implements GetScanSpaceStatsPort {
             stats.attachmentChars(),
             detectorStats,
             failedItems);
+    }
+
+    private List<ScanDetectorStat> retainedDetectorStats(String scanId, String spaceKey) {
+        List<ScanDetectorStat> raw = statsRepository.findDetectorStats(scanId, spaceKey);
+        if (raw.isEmpty()) {
+            return raw;
+        }
+        try {
+            var retained = falsePositiveFilter.retainedDetectionsByDetector(scanId, spaceKey);
+            return raw.stream()
+                // The post-filter counts inputs examined and discards, not retained detections.
+                .map(stat -> "POSTFILTER".equals(stat.detector()) ? stat : new ScanDetectorStat(stat.detector(),
+                        retained.getOrDefault(stat.detector(), 0), stat.charsProcessed(), stat.busyMs(),
+                        stat.discarded(), stat.failedRequests(), stat.lastError()))
+                .toList();
+        } catch (Exception failure) {
+            log.warn("[SPACE_STATS] Could not count retained detections for space {}: {}",
+                    spaceKey, failure.getMessage());
+            return raw;
+        }
     }
 }

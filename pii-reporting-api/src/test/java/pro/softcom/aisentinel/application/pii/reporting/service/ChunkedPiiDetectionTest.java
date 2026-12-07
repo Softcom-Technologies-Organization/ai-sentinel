@@ -107,6 +107,28 @@ class ChunkedPiiDetectionTest {
     }
 
     @Test
+    void halosIncludeRealSeparatorsAndNeverPresentATokenSuffixAsAStandaloneSecret() {
+        int edge = SIZE - ChunkedPiiDetection.HALO;
+        String token = "prefixSafeExample123";
+        var b = new StringBuilder("x".repeat(2 * SIZE + 3000));
+        b.setCharAt(SIZE - 1, ' '); // fixes the first core boundary at SIZE
+        b.replace(edge - 8, edge - 6, "\r\n");
+        b.replace(edge - 6, edge - 6 + token.length(), token);
+        b.replace(SIZE + ChunkedPiiDetection.HALO + 3, SIZE + ChunkedPiiDetection.HALO + 5, "\r\n");
+        b.replace(SIZE - 2 + 32, SIZE - 2 + 32 + MARK.length(), MARK);
+        String document = b.toString();
+        var sawIntactToken = new AtomicInteger();
+        var result = ChunkedPiiDetection.analyze(document, window -> {
+            assertFalse(window.startsWith("SafeExample123"));
+            if (window.contains(token)) sawIntactToken.incrementAndGet();
+            return response(window);
+        });
+        assertTrue(sawIntactToken.get() >= 2);
+        assertEquals(List.of(SIZE + 30), result.sensitiveDataFound().stream()
+                .map(SensitiveData::startingPosition).toList());
+    }
+
+    @Test
     void readsOriginalContextAgainBeforeAcceptingAnEdge() {
         int end = SIZE + ChunkedPiiDetection.HALO;
         String text = "x".repeat(end - 4) + "MARKLONG" + "x".repeat(SIZE);

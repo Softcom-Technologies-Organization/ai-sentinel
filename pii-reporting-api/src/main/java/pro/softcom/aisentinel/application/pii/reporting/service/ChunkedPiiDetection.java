@@ -40,8 +40,8 @@ public final class ChunkedPiiDetection {
         var results = new Document();
         for (int start = 0; start < text.length(); ) {
             int end = boundary(text, start, CORE);
-            int left = beforeSurrogate(text, Math.max(0, start - HALO));
-            int right = beforeSurrogate(text, (int) Math.min(text.length(), (long) end + HALO));
+            int left = contextBoundary(text, Math.max(0, start - HALO), true);
+            int right = contextBoundary(text, (int) Math.min(text.length(), (long) end + HALO), false);
             String window = text.substring(left, right);
             if (Thread.currentThread().isInterrupted())
                 throw new IllegalStateException("Document analysis interrupted");
@@ -58,6 +58,30 @@ public final class ChunkedPiiDetection {
                         && Character.isSurrogatePair(text.charAt(i - 1), text.charAt(i))
                 ? i - 1
                 : i;
+    }
+
+    /**
+     * The halo is context for the model as well. Starting it in the middle of a token can
+     * turn a suffix into an apparent credential. Include a real separator on each side,
+     * preferably a line break. Bound the search on unbroken input; edge checks still apply.
+     */
+    private static int contextBoundary(String text, int offset, boolean left) {
+        if (offset == 0 || offset == text.length()) return offset;
+        int nearestSpace = -1;
+        for (int distance = 0; distance < HALO; distance++) {
+            int i = left ? offset - distance : offset + distance;
+            if (i < 0) return 0;
+            if (i >= text.length()) return text.length();
+            char c = text.charAt(i);
+            if (c == '\n' || c == '\r') {
+                if (left) return c == '\n' && i > 0 && text.charAt(i - 1) == '\r' ? i - 1 : i;
+                return c == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n' ? i + 2 : i + 1;
+            }
+            if (nearestSpace < 0 && (Character.isWhitespace(c) || Character.isSpaceChar(c))) {
+                nearestSpace = left ? i : i + 1;
+            }
+        }
+        return nearestSpace >= 0 ? nearestSpace : beforeSurrogate(text, offset);
     }
 
     private static int boundary(String text, int start, int size) {

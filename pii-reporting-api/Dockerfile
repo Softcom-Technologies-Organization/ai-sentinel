@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM maven:3.9.16-amazoncorretto-25 AS build
+FROM maven:3.10.2-amazoncorretto-25 AS build
 
 WORKDIR /workspace
 

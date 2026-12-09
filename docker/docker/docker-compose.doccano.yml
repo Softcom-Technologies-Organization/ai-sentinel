@@ -64,7 +64,7 @@ services:
       - doccano-frontend-net
 
   doccano-rabbitmq:
-    image: rabbitmq:3.10.7-alpine
+    image: rabbitmq:3.13.7-alpine
     container_name: doccano-rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: "${RABBITMQ_DEFAULT_USER}"
@@ -99,7 +99,7 @@ services:
       - doccano-frontend-net
 
   doccano-postgres:
-    image: postgres:13.3-alpine
+    image: postgres:13.23-alpine
     container_name: doccano-postgres
     volumes:
       - doccano_postgres_data:/var/lib/postgresql/data/
@@ -111,7 +111,7 @@ services:
       - doccano-backend-net
 
   doccano-bootstrapper:
-    image: alpine:3.19
+    image: alpine:3.25
     container_name: doccano-bootstrapper
     restart: "no"
     depends_on:

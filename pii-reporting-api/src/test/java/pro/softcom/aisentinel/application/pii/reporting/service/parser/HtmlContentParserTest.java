@@ -399,7 +399,8 @@ class HtmlContentParserTest {
 
         // Then
         assertSoftly(softly -> {
-            softly.assertThat(cleaned).contains("Voir la page suivante");
+            softly.assertThat(cleaned).contains("Voir la page suivante", "Guide utilisateur");
+            softly.assertThat(parser.extractContent(confluenceStorage).contextText()).contains("Guide utilisateur");
             softly.assertThat(cleaned).doesNotContain("ri:content-title");
             softly.assertThat(cleaned).doesNotContain("ri:space-key");
             softly.assertThat(cleaned).doesNotContain("ri:filename");

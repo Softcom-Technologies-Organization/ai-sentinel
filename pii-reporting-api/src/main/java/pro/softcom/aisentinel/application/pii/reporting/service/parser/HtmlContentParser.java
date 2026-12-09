@@ -5,6 +5,8 @@ import com.google.re2j.Pattern;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.parser.ParseSettings;
+import org.jsoup.parser.Parser;
 import pro.softcom.aisentinel.domain.confluence.extraction.ExtractedContent;
 
 /**
@@ -30,6 +32,7 @@ public class HtmlContentParser implements ContentParser {
         "(?i)</?(?:p|div|section|article|header|footer|nav|aside|blockquote|pre|table|ul|li|ol|dl|dt|dd|tr|td|th|h\\d)[^>]*>|<br/?>"
     );
 
+    private static final Pattern CONFLUENCE_STORAGE_TAG = Pattern.compile("(?i)<(?:ac|ri):");
     private static final Pattern SPACES_AROUND_NEWLINES = Pattern.compile("[ \\t]*\\n[ \\t]*");
     private static final Pattern MULTIPLE_NEWLINES = Pattern.compile("\\n{2,}");
     private static final Pattern MULTIPLE_SPACES = Pattern.compile("[ \\t]{2,}");
@@ -80,8 +83,7 @@ public class HtmlContentParser implements ContentParser {
         }
 
         try {
-            // Parse HTML with Jsoup
-            Document doc = Jsoup.parse(text);
+            Document doc = parseMarkup(text);
 
             // Configure output settings to avoid extra formatting
             doc.outputSettings(new Document.OutputSettings().prettyPrint(false));
@@ -155,12 +157,22 @@ public class HtmlContentParser implements ContentParser {
             return ExtractedContent.identity("");
         }
         try {
-            Document document = Jsoup.parse(html);
+            Document document = parseMarkup(html);
             removeConfluenceMetadataElements(document);
             return HtmlTableContextualizer.extract(document, this);
         } catch (RuntimeException _) {
-            return HtmlTableContextualizer.isolateCells(Jsoup.parse(html).body(), this);
+            Document document = parseMarkup(html);
+            Element body = document.selectFirst("html > body, html > frameset");
+            return HtmlTableContextualizer.isolateCells(body == null ? document : body, this);
         }
+    }
+
+    private static Document parseMarkup(String markup) {
+        if (CONFLUENCE_STORAGE_TAG.matcher(markup).find()) {
+            // HTML parsing drops CDATA and ignores self-closing syntax on Confluence storage tags.
+            return Jsoup.parse(markup, "", Parser.xmlParser().settings(ParseSettings.htmlDefault));
+        }
+        return Jsoup.parse(markup);
     }
 
     private static void removeConfluenceMetadataElements(Document doc) {

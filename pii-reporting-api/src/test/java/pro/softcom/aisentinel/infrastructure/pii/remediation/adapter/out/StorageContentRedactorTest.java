@@ -1,8 +1,6 @@
 package pro.softcom.aisentinel.infrastructure.pii.remediation.adapter.out;
 
 import org.jsoup.Jsoup;
-import org.jsoup.nodes.Document;
-import org.jsoup.nodes.Element;
 import org.jsoup.parser.Parser;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -10,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import pro.softcom.aisentinel.application.pii.reporting.service.parser.HtmlContentParser;
 import pro.softcom.aisentinel.domain.pii.remediation.RedactionToken;
 import pro.softcom.aisentinel.infrastructure.pii.remediation.adapter.out.StorageContentRedactor.RedactionGuardConfig;
 import pro.softcom.aisentinel.infrastructure.pii.remediation.adapter.out.StorageContentRedactor.RedactionResult;
@@ -572,32 +571,14 @@ class StorageContentRedactorTest {
         }
     }
 
-    /**
-     * Approximates the production extraction pipeline (HtmlContentParser): HTML parse,
-     * Confluence metadata tags removed, entities decoded, whitespace variants collapsed.
-     * Absence checks below MUST be word-bounded: a plain contains() check is wrong when the
-     * page legitimately keeps a larger token embedding the value (spike-proven trap).
-     */
     private static String extractedText(String xhtml) {
-        Document doc = Jsoup.parse(xhtml);
-        doc.getAllElements().stream()
-            .filter(element -> isMetadataTag(element.tagName()))
-            .toList()
-            .forEach(Element::remove);
-        return doc.text()
+        return new HtmlContentParser().extractContent(xhtml).contextText()
             .replace('\u00A0', ' ')
             .replace('\u202F', ' ')
             .replace('\u2007', ' ')
             .replace('\u2009', ' ')
             .replaceAll("\\s+", " ")
             .trim();
-    }
-
-    private static boolean isMetadataTag(String tagName) {
-        return tagName.equals("ac:parameter")
-            || tagName.equals("ac:image")
-            || tagName.equals("ac:emoticon")
-            || tagName.startsWith("ri:");
     }
 
     private static boolean containsWordBounded(String haystack, String needle) {

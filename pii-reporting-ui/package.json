@@ -33,6 +33,9 @@
   },
   "packageManager": "pnpm@10.12.1",
   "pnpm": {
+    "overrides": {
+      "sockjs@0.3.24>uuid": "14.0.3"
+    },
     "onlyBuiltDependencies": [
       "esbuild",
       "@parcel/watcher",

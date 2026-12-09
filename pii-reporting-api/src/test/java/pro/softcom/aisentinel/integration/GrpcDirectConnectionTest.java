@@ -31,7 +31,7 @@ class GrpcDirectConnectionTest {
             
             PiiDetection.PIIDetectionRequest request = 
                 PiiDetection.PIIDetectionRequest.newBuilder()
-                    .setContent("My email is john@gmail.com and my password is S3cretP@ssw0rd!")
+                    .setContent("My IBAN is CH9300762011623852957.")
                     .setFetchConfigFromDb(true)
                     .setThreshold(0.5f)
                     .build();

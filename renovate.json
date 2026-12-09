@@ -56,6 +56,15 @@
       "groupName": "github-actions"
     },
     {
+      "description": "Review Python runtime migrations across CI and Docker together",
+      "matchManagers": ["dockerfile", "github-actions"],
+      "matchPackageNames": ["python", "actions/python-versions"],
+      "matchUpdateTypes": ["major", "minor"],
+      "groupName": "Python runtime",
+      "groupSlug": "python-runtime",
+      "dependencyDashboardApproval": true
+    },
+    {
       "description": "Keep Angular framework and tooling updates together",
       "matchManagers": ["npm"],
       "matchPackageNames": ["@angular/*", "@angular-devkit/*", "@schematics/angular"],

@@ -7,7 +7,13 @@
   "timezone": "Europe/Zurich",
   "prConcurrentLimit": 20,
   "prHourlyLimit": 0,
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "baseBranchPatterns": ["release/v1.2.0-rc.3-trio"],
+  "draftPR": true,
+  "automerge": false,
+  "osvVulnerabilityAlerts": true,
   "labels": ["dependencies"],
   "lockFileMaintenance": {
     "enabled": true,
@@ -20,13 +26,13 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "Front npm (le tail non couvert par les groupes monorepo Angular/jest/playwright): minor+patch+pin+digest en une seule PR",
+      "description": "Group routine frontend updates outside Angular",
       "matchManagers": ["npm"],
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
       "groupName": "npm frontend"
     },
     {
-      "description": "Maven (le tail non couvert par les groupes monorepo mockito/grpc/protobuf/tika): minor+patch en une seule PR",
+      "description": "Group routine Maven updates",
       "matchManagers": ["maven"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "maven backend"
@@ -48,6 +54,12 @@
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
       "groupName": "github-actions"
+    },
+    {
+      "description": "Keep Angular framework and tooling updates together",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@angular/*", "@angular-devkit/*", "@schematics/angular"],
+      "groupName": "angular"
     }
   ]
 }

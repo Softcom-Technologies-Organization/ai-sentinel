@@ -14,6 +14,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import pro.softcom.aisentinel.application.pii.detection.port.out.PiiDetectionConfigRepository;
 import pro.softcom.aisentinel.application.pii.judge.port.in.TrackJudgeJobPort;
 import pro.softcom.aisentinel.application.pii.judge.port.out.JudgeJobStore;
+import pro.softcom.aisentinel.application.pii.judge.service.JudgeCategoryPolicy;
 import pro.softcom.aisentinel.application.pii.judge.service.JudgeJobRunner;
 import pro.softcom.aisentinel.application.pii.judge.usecase.JudgeEvaluationUseCase;
 import pro.softcom.aisentinel.application.pii.remediation.port.out.RemediationConfigPort;
@@ -57,6 +58,7 @@ class JudgeLaunchGuardIntegrationTest {
     @Mock private JudgeJobStore judgeJobStore;
     @Mock private PiiDetectionConfigRepository detectionConfigRepository;
     @Mock private JudgeJobRunner jobRunner;
+    @Mock private JudgeCategoryPolicy categoryPolicy;
     @Mock private Executor jobExecutor;
     @Mock private ScanCheckpointRepository checkpointRepository;
     @Mock private ScanResultQuery scanResultQuery;
@@ -105,6 +107,7 @@ class JudgeLaunchGuardIntegrationTest {
         when(checkpointRepository.findAllLatestCheckpoints()).thenReturn(List.of(checkpoint(scanStatus)));
         when(selectionResolver.resolve(any())).thenReturn(new ResolvedSelection("scan",
                 List.of(EligibleFinding.builder().findingId("finding").build()), List.of(), 0));
+        when(categoryPolicy.allows(any())).thenReturn(true);
         when(clock.instant()).thenReturn(Instant.EPOCH);
 
         mvc.perform(post(JOBS_URL).contentType(MediaType.APPLICATION_JSON).content(REQUEST))

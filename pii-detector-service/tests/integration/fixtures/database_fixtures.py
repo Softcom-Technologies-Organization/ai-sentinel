@@ -118,15 +118,10 @@ def _create_schema_and_load_data(conn) -> None:
 
         conn.commit()
 
-        # Load data.sql from the Java API module resources
-        # __file__ -> .../ai-sentinel/pii-detector-service/tests/integration/fixtures/database_fixtures.py
-        # parents[4] points to the repository root: .../ai-sentinel
         root = Path(__file__).resolve().parents[4]
-        data_sql_path = root / "pii-reporting-api" / "src" / "main" / "resources" / "data.sql"
-        with data_sql_path.open("r", encoding="utf-8") as f:
-            sql_script = f.read()
-
-        cur.execute(sql_script)
+        resources = root / "pii-reporting-api" / "src" / "main" / "resources"
+        for filename in ("schema.sql", "data.sql"):
+            cur.execute((resources / filename).read_text(encoding="utf-8"))
         conn.commit()
 
 

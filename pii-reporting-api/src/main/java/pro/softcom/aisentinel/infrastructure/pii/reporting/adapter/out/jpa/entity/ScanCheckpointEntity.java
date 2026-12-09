@@ -2,6 +2,7 @@ package pro.softcom.aisentinel.infrastructure.pii.reporting.adapter.out.jpa.enti
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.time.LocalDateTime;
 
@@ -24,6 +25,7 @@ public class ScanCheckpointEntity {
     private String scanId;
 
     @Version
+    @ColumnDefault("0")
     private Long version;
 
     @Id

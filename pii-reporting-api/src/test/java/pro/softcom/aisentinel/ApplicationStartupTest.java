@@ -3,13 +3,16 @@ package pro.softcom.aisentinel;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.client.RestClient;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
@@ -39,6 +42,9 @@ class ApplicationStartupTest {
                      () -> "org.hibernate.dialect.PostgreSQLDialect");
     }
 
+    @LocalServerPort
+    private int port;
+
     @Autowired
     private ApplicationContext applicationContext;
 
@@ -46,5 +52,16 @@ class ApplicationStartupTest {
     void contextLoads() {
         // Assert the main Spring context is created
         assertNotNull(applicationContext, "ApplicationContext should have been initialized");
+    }
+
+    @Test
+    void Should_ReturnApiDefinition_When_OpenApiEndpointIsRequested() {
+        String apiDefinition = RestClient.create()
+            .get()
+            .uri("http://localhost:{port}/ai-sentinel/api-docs", port)
+            .retrieve()
+            .body(String.class);
+
+        assertThat(apiDefinition).contains("openapi", "/api/v1/");
     }
 }

@@ -29,18 +29,18 @@
         <springdoc.version>2.2.0</springdoc.version>
         <grpc.version>1.76.0</grpc.version>
         <protobuf.version>4.33.0</protobuf.version>
-        <armeria-bom.version>1.34.0</armeria-bom.version>
+        <armeria-bom.version>1.43.1</armeria-bom.version>
         <jsoup.version>1.17.2</jsoup.version>
-        <archunit-junit5.version>1.4.1</archunit-junit5.version>
+        <archunit-junit5.version>1.5.1</archunit-junit5.version>
         <os-maven-plugin.version>1.7.1</os-maven-plugin.version>
         <protobuf-maven-plugin.version>0.6.1</protobuf-maven-plugin.version>
-        <build-helper-maven-plugin.version>3.4.0</build-helper-maven-plugin.version>
-        <pdfbox.version>3.0.5</pdfbox.version>
+        <build-helper-maven-plugin.version>3.9.0</build-helper-maven-plugin.version>
+        <pdfbox.version>3.0.8</pdfbox.version>
         <tika.version>3.2.2</tika.version>
-        <lombok.version>1.18.40</lombok.version>
+        <lombok.version>1.18.48</lombok.version>
         <grpc-api.version>1.76.0</grpc-api.version>
         <mockito-core.version>5.19.0</mockito-core.version>
-        <awaitility.version>4.2.0</awaitility.version>
+        <awaitility.version>4.4.0</awaitility.version>
         <testcontainers.version>1.21.4</testcontainers.version>
 
         <!-- Proto source root - default for local build -->
@@ -55,7 +55,7 @@
         <sonar.tests>src/test/java</sonar.tests>
         <sonar.java.binaries>target/classes</sonar.java.binaries>
         <sonar.coverage.jacoco.xmlReportPaths>target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
-        <re2j.version>1.8</re2j.version>
+        <re2j.version>1.9</re2j.version>
     </properties>
 
     <dependencies>
@@ -366,7 +366,7 @@
                     <plugin>
                         <groupId>org.jacoco</groupId>
                         <artifactId>jacoco-maven-plugin</artifactId>
-                        <version>0.8.13</version>
+                        <version>0.8.16</version>
                         <executions>
                             <execution>
                                 <id>prepare-agent</id>
@@ -479,7 +479,7 @@
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
-                <version>0.8.13</version>
+                <version>0.8.16</version>
                 <executions>
                     <execution>
                         <id>prepare-agent</id>
@@ -506,7 +506,7 @@
             <plugin>
                 <groupId>org.sonarsource.scanner.maven</groupId>
                 <artifactId>sonar-maven-plugin</artifactId>
-                <version>5.1.0.4751</version>
+                <version>5.9.0.7382</version>
             </plugin>
         </plugins>
     </build>

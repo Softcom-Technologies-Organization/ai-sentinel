@@ -26,7 +26,7 @@
     <properties>
         <java.version>25</java.version>
         <jackson.version>2.15.3</jackson.version>
-        <springdoc.version>2.10.1</springdoc.version>
+        <springdoc.version>2.2.0</springdoc.version>
         <grpc.version>1.76.0</grpc.version>
         <protobuf.version>4.33.0</protobuf.version>
         <armeria-bom.version>1.43.1</armeria-bom.version>

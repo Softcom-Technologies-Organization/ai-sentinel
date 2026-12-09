@@ -36,7 +36,7 @@
         <protobuf-maven-plugin.version>0.6.1</protobuf-maven-plugin.version>
         <build-helper-maven-plugin.version>3.4.0</build-helper-maven-plugin.version>
         <pdfbox.version>3.0.5</pdfbox.version>
-        <tika.version>3.2.2</tika.version>
+        <tika.version>3.4.0</tika.version>
         <lombok.version>1.18.40</lombok.version>
         <grpc-api.version>1.76.0</grpc-api.version>
         <mockito-core.version>5.19.0</mockito-core.version>

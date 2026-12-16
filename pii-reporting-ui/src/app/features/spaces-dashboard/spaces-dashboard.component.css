@@ -61,58 +61,6 @@
   padding-right: .5rem; /* keep scrollbar away from content */
 }
 
-/* Refresh button spinning animation (Phase 1) */
-.spinning {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.new-spaces-banner {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem 1rem;
-  margin-bottom: 1rem;
-  background-color: #e3f2fd;
-  border-left: 4px solid #2196f3;
-  border-radius: 4px;
-  animation: slideDown 300ms ease-out;
-}
-
-.new-spaces-banner i {
-  color: #2196f3;
-  font-size: 1.25rem;
-}
-
-.new-spaces-banner .banner-message {
-  flex: 1;
-  font-weight: 500;
-  color: #1565c0;
-}
-
-.new-spaces-banner button {
-  flex-shrink: 0;
-}
-
-@keyframes slideDown {
-  from {
-    opacity: 0;
-    transform: translateY(-20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 /* Action buttons - horizontal alignment */
 .action-buttons-container {
   display: inline-block;
@@ -168,7 +116,7 @@
 
 /* Status badge customization: running ("En cours") in blue tone */
 .status-running.p-tag {
-  background-color: #2196F3A8; /* light blue, similar tone intensity to existing green */
+  background-color: #6DBAF7; /* light blue, similar tone intensity to existing green */
   border-color: #2196F3DA; /* primary blue accent */
   color: #263238; /* readable dark blue text */
 }
@@ -254,13 +202,19 @@
   text-transform: uppercase;
   letter-spacing: 0.5px;
   border-radius: 0.375rem;
-  transition: all 0.3s ease;
+  transition: background-color 0.3s ease, color 0.3s ease;
 }
 
 /* Active state: scan in progress (blue with color pulse animation) */
 .scan-status-badge.scanning {
   color: white;
-  animation: color-pulse 2s ease-in-out infinite;
+  background-color: #1565C0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scan-status-badge.scanning {
+    animation: color-pulse 2s ease-in-out infinite;
+  }
 }
 
 /* Inactive state: no scan running (grey) */
@@ -272,7 +226,7 @@
 /* Color pulse animation - progressive color change from light blue to dark blue */
 @keyframes color-pulse {
   0%, 100% {
-    background-color: #42A5F5; /* Light blue */
+    background-color: #1976D2;
   }
   50% {
     background-color: #1565C0; /* Dark blue */

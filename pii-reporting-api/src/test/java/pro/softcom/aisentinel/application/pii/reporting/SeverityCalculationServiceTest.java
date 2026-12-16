@@ -128,21 +128,7 @@ class SeverityCalculationServiceTest {
             "DATE",
             "TIME"
         })
-        void should_ReturnLowSeverity_When_ContactOrLocationPiiType(String piiType) {
-            PersonallyIdentifiableInformationSeverity result = service.calculateSeverity(piiType);
-
-            assertThat(result)
-                .as("Type %s should be classified as LOW severity", piiType)
-                .isEqualTo(LOW);
-        }
-
-        @ParameterizedTest(name = "{0} should be mapped to LOW severity (temporal)")
-        @CsvSource({
-            "TIMESTAMP",
-            "DATE",
-            "TIME"
-        })
-        void should_ReturnLowSeverity_When_TemporalPiiType(String piiType) {
+        void should_ReturnLowSeverity_When_ContactLocationOrTemporalPiiType(String piiType) {
             PersonallyIdentifiableInformationSeverity result = service.calculateSeverity(piiType);
 
             assertThat(result)

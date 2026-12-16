@@ -91,7 +91,7 @@ class DatabaseConfigAdapter:
             return config
 
         except psycopg2.OperationalError as e:
-            logger.error(
+            logger.exception(
                 f"Database connection failed: {e}. "
                 "Check DB_HOST, DB_PORT, DB_USER, DB_PASSWORD environment variables. "
                 "Will use default configuration from TOML file."
@@ -99,14 +99,14 @@ class DatabaseConfigAdapter:
             return None
 
         except psycopg2.Error as e:
-            logger.error(
+            logger.exception(
                 f"Database query failed: {e}. "
                 "Will use default configuration from TOML file."
             )
             return None
 
         except Exception as e:
-            logger.error(
+            logger.exception(
                 f"Unexpected error fetching config: {e}. "
                 "Will use default configuration from TOML file."
             )
@@ -226,7 +226,7 @@ class DatabaseConfigAdapter:
             return configs
 
         except psycopg2.OperationalError as e:
-            logger.error(
+            logger.exception(
                 f"Database connection failed fetching PII type configs: {e}. "
                 "Check DB_HOST, DB_PORT, DB_USER, DB_PASSWORD environment variables. "
                 "Will use default TOML configuration."
@@ -234,14 +234,14 @@ class DatabaseConfigAdapter:
             return None
 
         except psycopg2.Error as e:
-            logger.error(
+            logger.exception(
                 f"Database query failed fetching PII type configs: {e}. "
                 "Will use default TOML configuration."
             )
             return None
 
         except Exception as e:
-            logger.error(
+            logger.exception(
                 f"Unexpected error fetching PII type configs: {e}. "
                 "Will use default TOML configuration."
             )

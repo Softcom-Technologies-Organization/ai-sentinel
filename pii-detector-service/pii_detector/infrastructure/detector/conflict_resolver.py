@@ -26,6 +26,7 @@ from typing import Dict, List, Optional, Tuple, Union
 
 from pii_detector.domain.entity.detector_source import DetectorSource
 from pii_detector.domain.entity.pii_entity import PIIEntity
+from pii_detector.domain.entity.pii_type import PIIType
 
 logger = logging.getLogger(__name__)
 
@@ -253,7 +254,7 @@ CONFLICT_GROUPS: List[ConflictGroup] = [
             # Secret key: secret_ prefix or hex-like
             "SECRET_KEY": r"^(secret_|sec_)?[A-Fa-f0-9]{32,}$",
             # Password: anything else long
-            "PASSWORD": r"^.{8,}$",
+            PIIType.PASSWORD.name: r"^.{8,}$",
         },
         fallback_priority=["API_KEY", "ACCESS_TOKEN", "SECRET_KEY", "PASSWORD"]
     ),
@@ -446,58 +447,32 @@ class ConflictResolver:
         if len(detected_labels) == 1:
             return detected_labels[0]
 
-        detected_types = {label for label, _ in detected_labels}
-        scores = {label: score for label, score in detected_labels}
-
-        # Try pattern-based resolution
+        scores = dict(detected_labels)
         for group in CONFLICT_GROUPS:
-            group_pattern = self._compiled_group_patterns[group.name]
-
-            # Check if text matches this group's pattern
-            if not group_pattern.match(text):
+            if not self._compiled_group_patterns[group.name].match(text):
                 continue
 
-            # Check if any detected types belong to this group
-            relevant_types = detected_types & set(group.type_patterns.keys())
+            patterns = self._compiled_type_patterns[group.name]
+            relevant_types = scores.keys() & patterns.keys()
             if not relevant_types:
                 continue
 
-            self.logger.debug(
-                f"[{detection_id}] Matched conflict group: {group.name}"
-            )
-
-            # Test each type-specific pattern
-            matching_types = []
-            for pii_type in relevant_types:
-                if pii_type in self._compiled_type_patterns[group.name]:
-                    type_pattern = self._compiled_type_patterns[group.name][pii_type]
-                    if type_pattern.match(text):
-                        matching_types.append(pii_type)
-                        self.logger.debug(
-                            f"[{detection_id}] Type pattern matched: {pii_type}"
-                        )
-
-            # Exactly one match -> winner
+            matching_types = [label for label in relevant_types if patterns[label].match(text)]
             if len(matching_types) == 1:
                 winner = matching_types[0]
-                losers = [t for t in detected_types if t != winner]
-                self._log_conflict_resolution(
-                    detection_id, text, detected_labels,
-                    winner, losers, "pattern_match", group.name
-                )
-                return (winner, scores.get(winner, 0.0))
+                method = "pattern_match"
+            else:
+                winner = next((label for label in group.fallback_priority if label in scores), None)
+                if winner is None:
+                    continue
+                method = "fallback_priority"
 
-            # Multiple or no matches -> use fallback priority
-            for pii_type in group.fallback_priority:
-                if pii_type in detected_types:
-                    losers = [t for t in detected_types if t != pii_type]
-                    self._log_conflict_resolution(
-                        detection_id, text, detected_labels,
-                        pii_type, losers, "fallback_priority", group.name
-                    )
-                    return (pii_type, scores.get(pii_type, 0.0))
+            losers = [label for label in scores if label != winner]
+            self._log_conflict_resolution(
+                detection_id, text, detected_labels, winner, losers, method, group.name
+            )
+            return winner, scores[winner]
 
-        # No conflict group matched -> use category priority
         return self._resolve_by_category_priority(text, detected_labels, detection_id)
 
     def _resolve_by_category_priority(

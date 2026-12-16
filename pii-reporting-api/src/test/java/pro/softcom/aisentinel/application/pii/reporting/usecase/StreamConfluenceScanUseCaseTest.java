@@ -46,6 +46,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.argThat;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -108,7 +109,7 @@ class StreamConfluenceScanUseCaseTest {
         };
 
         // Create service instances
-        var applicationEventPublisher = Mockito.mock(ApplicationEventPublisher.class);
+        var applicationEventPublisher = mock(ApplicationEventPublisher.class);
         var parserFactory = new ContentParserFactory(new PlainTextParser(), new HtmlContentParser());
         var piiContextExtractor = new PiiContextExtractor(parserFactory);
         ScanProgressCalculator progressCalculator = new ScanProgressCalculator();
@@ -573,7 +574,7 @@ class StreamConfluenceScanUseCaseTest {
         };
 
         // Create service instances
-        var applicationEventPublisher = Mockito.mock(ApplicationEventPublisher.class);
+        var applicationEventPublisher = mock(ApplicationEventPublisher.class);
         var parserFactory = new ContentParserFactory(new PlainTextParser(), new HtmlContentParser());
         var piiContextExtractor = new PiiContextExtractor(parserFactory);
         ScanProgressCalculator progressCalculator = new ScanProgressCalculator();
@@ -650,7 +651,7 @@ class StreamConfluenceScanUseCaseTest {
         };
 
         // Create service instances
-        var applicationEventPublisher = Mockito.mock(ApplicationEventPublisher.class);
+        var applicationEventPublisher = mock(ApplicationEventPublisher.class);
         var parserFactory = new ContentParserFactory(new PlainTextParser(), new HtmlContentParser());
         var piiContextExtractor = new PiiContextExtractor(parserFactory);
         ScanProgressCalculator progressCalculator = new ScanProgressCalculator();

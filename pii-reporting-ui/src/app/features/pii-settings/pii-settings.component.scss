@@ -274,16 +274,11 @@
   }
 }
 
-// Search Highlight Styling - Background highlighting like a marker
-::ng-deep {
-  mark.search-highlight,
-  .search-highlight {
-    background-color: #fef08a; // Explicit yellow highlight color (Tailwind yellow-100)
-    color: #713f12; // Dark text for contrast (Tailwind yellow-900)
-    padding: 0 0.125rem; // Minimal horizontal padding only - makes background visible without adding spacing
-    border-radius: 2px;
-    // No font-weight, no text-decoration - pure background highlighting
-  }
+.search-highlight {
+  background-color: #fef08a;
+  color: #713f12;
+  padding: 0 0.125rem;
+  border-radius: 2px;
 }
 
 // Detector Section Cards
@@ -379,7 +374,7 @@
         padding: 1rem 1.25rem;
         font-weight: 600;
         color: var(--text-color);
-        transition: all 0.2s;
+        transition: background-color 0.2s, box-shadow 0.2s;
 
         &:hover {
           background: var(--surface-200);
@@ -400,31 +395,27 @@
   }
 
   .category-accordion {
-    .p-accordion-header {
-      .p-accordion-header-link {
-        background: var(--surface-50);
-        border: none;
-        border-bottom: 1px solid var(--surface-border);
-        padding: 0.875rem 1.25rem;
-        font-weight: 500;
-        font-size: 0.95rem;
+    .p-accordionheader {
+      background: var(--surface-50);
+      border: none;
+      border-bottom: 1px solid var(--surface-border);
+      padding: 0.875rem 1.25rem;
+      font-weight: 500;
+      font-size: 0.95rem;
 
-        &:hover {
-          background: var(--surface-100);
-        }
+      &:hover {
+        background: var(--surface-100);
       }
     }
 
-    .p-accordion-content {
+    .p-accordioncontent-content {
       padding: 0;
       border: none;
       background: var(--surface-0);
     }
 
-    .p-accordion-tab:last-child {
-      .p-accordion-header .p-accordion-header-link {
-        border-bottom: none;
-      }
+    .p-accordionpanel:last-child .p-accordionheader {
+      border-bottom: none;
     }
   }
 }
@@ -535,7 +526,7 @@
   border: 1px solid var(--surface-border);
   border-radius: 6px;
   margin-bottom: 0.75rem;
-  transition: all 0.2s;
+  transition: box-shadow 0.2s, border-color 0.2s;
 
   &:last-child {
     margin-bottom: 0;
@@ -776,7 +767,7 @@
 
   ::ng-deep {
     .pii-types-accordion .p-accordion-header .p-accordion-header-link,
-    .category-accordion .p-accordion-header .p-accordion-header-link {
+    .category-accordion .p-accordionheader {
       padding: 0.75rem 1rem;
       font-size: 0.9rem;
     }

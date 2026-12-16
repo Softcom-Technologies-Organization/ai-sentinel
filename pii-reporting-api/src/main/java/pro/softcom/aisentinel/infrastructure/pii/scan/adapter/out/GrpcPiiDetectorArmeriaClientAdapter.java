@@ -12,6 +12,7 @@ import pro.softcom.aisentinel.domain.pii.scan.ContentPiiDetection.PersonallyIden
 import pro.softcom.aisentinel.infrastructure.pii.scan.adapter.out.config.PiiDetectorConfig;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -92,7 +93,7 @@ public class GrpcPiiDetectorArmeriaClientAdapter implements PiiDetectorClient {
                 .pageId(pageId)
                 .pageTitle(pageTitle)
                 .spaceKey(spaceKey)
-                .analysisDate(LocalDateTime.now())
+                .analysisDate(LocalDateTime.now(ZoneId.systemDefault()))
                 .sensitiveDataFound(sensitiveDataList)
                 .statistics(statistics)
                 .build();

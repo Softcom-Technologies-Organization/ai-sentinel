@@ -132,6 +132,27 @@ class TestPresidioDetectorImprovements:
                 detector._load_pii_type_configs_from_database = Mock(return_value=mock_db_configs)
                 return detector
     
+    def test_Should_FallBackToEnglish_When_BlankLanguageFails(self, detector_with_mock_config):
+        detector = detector_with_mock_config
+        detector._languages = ["xx"]
+        english = Mock()
+        with patch("spacy.blank", side_effect=[ValueError("unsupported language"), english]):
+            engine, languages = detector._create_nlp_engine()
+
+        assert languages == ["en"]
+        assert engine.nlp == {"en": english}
+
+    @pytest.mark.parametrize("has_adapter", [True, False])
+    def test_Should_UseTomlThresholds_When_DatabaseConfigIsMissing(
+        self, detector_with_mock_config, has_adapter
+    ):
+        detector = detector_with_mock_config
+        detector._db_adapter = Mock() if has_adapter else None
+        detector._load_pii_type_configs_from_database.return_value = None
+        result = Mock(entity_type="EMAIL_ADDRESS", start=0, end=14, score=0.90)
+
+        assert detector._convert_and_filter_results("email@test.com", [result]) == []
+
     def test_build_allowed_entities_should_map_config_keys_to_presidio_entities(
         self, detector_with_mock_config, mock_db_configs
     ):

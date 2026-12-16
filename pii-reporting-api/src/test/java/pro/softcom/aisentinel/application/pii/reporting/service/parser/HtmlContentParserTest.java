@@ -241,6 +241,14 @@ class HtmlContentParserTest {
     }
 
     @Test
+    void Should_NormalizeWhitespace_When_PreformattedTextContainsLongRuns() {
+        String spaces = " \t".repeat(10_000);
+        String html = "<pre>first" + spaces + "word \n \n\t\n last</pre>";
+
+        assertThat(parser.cleanText(html)).isEqualTo("first word\n\nlast");
+    }
+
+    @Test
     @DisplayName("Should_ReturnOriginal_When_CleaningFailsWithException")
     void Should_ReturnOriginal_When_CleaningFailsWithException() {
         // Given: Jsoup is robust, so we test with null

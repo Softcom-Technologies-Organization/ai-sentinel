@@ -9,6 +9,7 @@ import argparse
 import datetime
 import sys
 import time
+from pathlib import Path
 from typing import Optional
 
 import psutil
@@ -105,7 +106,10 @@ class MemoryMonitor:
             return None
         
         try:
-            log_handle = open(log_file, 'a')
+            path = Path(log_file).resolve()
+            if not path.is_relative_to(Path.cwd()):
+                raise ValueError("Log files must be inside the working directory")
+            log_handle = path.open('a')
             log_handle.write(f"\n\n=== Memory monitoring started at {datetime.datetime.now()} ===\n")
             return log_handle
         except Exception as e:
@@ -213,7 +217,7 @@ def main():
     parser.add_argument("--critical", type=float, default=90.0,
                        help="Critical threshold percentage (default: 90)")
     parser.add_argument("--log", type=str,
-                       help="Log file path to save monitoring data")
+                       help="Log file path within the working directory")
     
     args = parser.parse_args()
     

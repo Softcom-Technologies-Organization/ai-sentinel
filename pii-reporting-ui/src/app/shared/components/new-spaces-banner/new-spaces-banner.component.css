@@ -7,7 +7,12 @@
   background-color: #e3f2fd;
   border-left: 4px solid #2196f3;
   border-radius: 4px;
-  animation: slideDown 300ms ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .new-spaces-banner {
+    animation: slideDown 300ms ease-out;
+  }
 }
 
 .new-spaces-banner i {

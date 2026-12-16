@@ -7,6 +7,7 @@ for memory usage when processing large volumes of data.
 
 import atexit
 import gc
+import inspect
 import logging
 import os
 import threading
@@ -222,7 +223,7 @@ def _create_multi_detector():
 
 
 def _create_single_detector():
-    """Create and return a single-model detector instance, or None if no LLM models are enabled."""
+    """Return None when ML is disabled so the composite can still run Regex and Presidio."""
     from pii_detector.application.config.detection_policy import DetectionConfig, get_enabled_models, _load_llm_config
     
     # Check if any LLM models are enabled
@@ -231,17 +232,15 @@ def _create_single_detector():
         enabled_models = get_enabled_models(config_dict)
         
         if not enabled_models:
-            # TODO When no LLM models are enabled, returning None relies on the caller to handle this case correctly. Consider documenting this behavior in the function docstring or adding a check that at least one detection method (Presidio/Regex) is enabled before returning None to prevent a scenario where all detection is disabled.
-            # No LLM models enabled - return None to use only Presidio/Regex
             logger.info("No LLM models enabled - will use only Presidio/Regex detection")
             return None
         
         logger.info("Using single-model detector (either multi-detector disabled or only 1 model enabled)")
         config = DetectionConfig()
         
-        if _is_gliner_model(config.model_id):
-            # Check if Multi-Pass GLiNER is enabled
-            if _should_use_multipass_gliner(config_dict):
+        if "gliner" in config.model_id.lower() and callable(GLiNERDetector):
+            multipass = config_dict.get("detection", {}).get("multipass_gliner_enabled", False)
+            if multipass and callable(MultiPassGlinerDetector):
                 logger.info(f"Using Multi-Pass GLiNER detector for: {config.model_id}")
                 return MultiPassGlinerDetector(config=config)
             else:
@@ -252,39 +251,8 @@ def _create_single_detector():
         return PIIDetector()
         
     except Exception as e:
-        logger.error(f"Failed to create single detector: {e}")
+        logger.exception(f"Failed to create single detector: {e}")
         raise
-
-
-def _should_use_multipass_gliner(config_dict: dict) -> bool:
-    """
-    Check if Multi-Pass GLiNER detection is enabled in config.
-    
-    Multi-Pass GLiNER runs 13 parallel detection passes (one per category)
-    to avoid label limit degradation and resolves conflicts deterministically.
-    
-    Args:
-        config_dict: Configuration dictionary loaded from detection-settings.toml
-        
-    Returns:
-        True if multipass_gliner_enabled is set to true, False otherwise
-    """
-    if MultiPassGlinerDetector is None:
-        logger.debug("MultiPassGlinerDetector not available")
-        return False
-        
-    detection_config = config_dict.get("detection", {})
-    multipass_enabled = detection_config.get("multipass_gliner_enabled", False)
-    
-    if multipass_enabled:
-        logger.info("Multi-Pass GLiNER detection enabled in config")
-        
-    return multipass_enabled
-
-
-def _is_gliner_model(model_id: str) -> bool:
-    """Check if the model is a GLiNER model."""
-    return GLiNERDetector is not None and "gliner" in model_id.lower()
 
 
 class PIIDetectionServicer(pii_detection_pb2_grpc.PIIDetectionServiceServicer):
@@ -343,7 +311,7 @@ class PIIDetectionServicer(pii_detection_pb2_grpc.PIIDetectionServiceServicer):
                 self._check_and_log_memory()
                 time.sleep(30)  # Check every 30 seconds
             except Exception as e:
-                logger.error(f"Error in memory monitoring: {str(e)}")
+                logger.exception(f"Error in memory monitoring: {str(e)}")
                 time.sleep(30)
     
     def _check_and_log_memory(self):
@@ -697,65 +665,20 @@ class PIIDetectionServicer(pii_detection_pb2_grpc.PIIDetectionServiceServicer):
         # Pass fresh configs to Presidio detector if available
         self._pass_fresh_configs_to_presidio(pii_type_configs, request_id)
         
-        # Determine if we should pass chunk_size
+        parameters = inspect.signature(self.detector.detect_pii).parameters
         kwargs = {}
-        if hasattr(self.detector, 'detect_pii'):
-            import inspect
-            sig = inspect.signature(self.detector.detect_pii)
-            if 'chunk_size' in sig.parameters and chunk_size is not None:
-                kwargs['chunk_size'] = chunk_size
-                logger.debug(f"[{request_id}] Passing chunk_size={chunk_size} to detector")
+        if 'chunk_size' in parameters and chunk_size is not None:
+            kwargs['chunk_size'] = chunk_size
+        if 'pii_type_configs' in parameters:
+            kwargs['pii_type_configs'] = pii_type_configs
+        if detector_flags and 'enable_ml' in parameters:
+            kwargs.update(
+                enable_ml=detector_flags.get('gliner_enabled'),
+                enable_presidio=detector_flags.get('presidio_enabled'),
+                enable_regex=detector_flags.get('regex_enabled'),
+            )
 
-        # Apply detector flags if available (for CompositePIIDetector)
-        if detector_flags and hasattr(self.detector, 'detect_pii'):
-            # Check if detector supports dynamic configuration (CompositePIIDetector)
-            import inspect
-            sig = inspect.signature(self.detector.detect_pii)
-            supports_dynamic_config = 'enable_ml' in sig.parameters
-            supports_pii_configs = 'pii_type_configs' in sig.parameters
-            
-            if supports_dynamic_config:
-                logger.debug(
-                    f"[{request_id}] Applying dynamic detector flags: "
-                    f"ML={detector_flags.get('gliner_enabled')}, "
-                    f"Presidio={detector_flags.get('presidio_enabled')}, "
-                    f"Regex={detector_flags.get('regex_enabled')}"
-                )
-                
-                # Combine flags and configs
-                call_kwargs = {
-                    'enable_ml': detector_flags.get('gliner_enabled'),
-                    'enable_presidio': detector_flags.get('presidio_enabled'),
-                    'enable_regex': detector_flags.get('regex_enabled'),
-                    **kwargs
-                }
-                
-                # Pass pii_type_configs if detector supports it
-                if supports_pii_configs:
-                    call_kwargs['pii_type_configs'] = pii_type_configs
-                
-                entities = self.detector.detect_pii(content, threshold, **call_kwargs)
-            else:
-                # Simple detector - check if it supports pii_type_configs
-                call_kwargs = {**kwargs}
-                if supports_pii_configs:
-                    call_kwargs['pii_type_configs'] = pii_type_configs
-                
-                entities = self.detector.detect_pii(content, threshold, **call_kwargs)
-        else:
-            # No detector flags - check if detector supports pii_type_configs
-            if hasattr(self.detector, 'detect_pii'):
-                import inspect
-                sig = inspect.signature(self.detector.detect_pii)
-                
-                call_kwargs = {**kwargs}
-                if 'pii_type_configs' in sig.parameters:
-                    call_kwargs['pii_type_configs'] = pii_type_configs
-                
-                entities = self.detector.detect_pii(content, threshold, **call_kwargs)
-            else:
-                entities = self.detector.detect_pii(content, threshold)
-        
+        entities = self.detector.detect_pii(content, threshold, **kwargs)
         processing_time = time.time() - processing_start
         
         self._log_detection_metrics(request_id, content, entities, processing_time)
@@ -930,29 +853,11 @@ class PIIDetectionServicer(pii_detection_pb2_grpc.PIIDetectionServiceServicer):
             # Get config for this PII type (case-insensitive lookup)
             type_config = pii_type_configs.get(entity_type_upper)
             
-            # Log config lookup result
-            if type_config:
-                logger.info(
-                    f"[{request_id}] Entity #{idx+1} ({entity_type_upper}): Config FOUND → "
-                    f"enabled={type_config.get('enabled')}, "
-                    f"threshold={type_config.get('threshold')}, "
-                    f"detector={type_config.get('detector')}, "
-                    f"detector_label={type_config.get('detector_label')}"
-                )
-            else:
-                logger.info(
-                    f"[{request_id}] Entity #{idx+1} ({entity_type_upper}): Config NOT FOUND → "
-                    f"KEEPING by default (allow-by-default policy)"
-                )
-            
-            # If no config exists for this type, keep it (allow by default)
             if not type_config:
                 filtered_entities.append(entity)
-                logger.info(
-                    f"[{request_id}] Entity #{idx+1} ({entity_type_upper}): ✅ KEPT (no config)"
-                )
+                logger.info(f"[{request_id}] Entity #{idx+1} ({entity_type_upper}): KEPT (no config)")
                 continue
-            
+
             # DETECTOR-SPECIFIC FILTERING: Check if config applies to this entity's detector
             config_detector = type_config.get('detector', 'ALL')
             entity_source = entity.get('source', 'UNKNOWN')
@@ -1111,11 +1016,8 @@ class PIIDetectionServicer(pii_detection_pb2_grpc.PIIDetectionServiceServicer):
                     if source_str == 'UNKNOWN':
                         source_str = 'UNKNOWN_SOURCE'
                     pii_entity.source = getattr(pii_detection_pb2.DetectorSource, source_str, pii_detection_pb2.DetectorSource.UNKNOWN_SOURCE)
-            except (ValueError, TypeError) as e:
-                logger.error(
-                    f"[{request_id}] Failed to convert entity to protobuf: {e}. "
-                    f"Entity: {entity}"
-                )
+            except (ValueError, TypeError):
+                logger.exception("[%s] Failed to convert entity to protobuf", request_id)
                 raise
         
         if len(entities) > 1000:
@@ -1246,8 +1148,7 @@ class PIIDetectionServicer(pii_detection_pb2_grpc.PIIDetectionServiceServicer):
 
             content, threshold = request.content, self._get_threshold(request)
             
-            for update in self._stream_detection_chunks(content, threshold, request_id, context):
-                yield update
+            yield from self._stream_detection_chunks(content, threshold, request_id, context)
             
             yield self._build_final_stream_update(content, threshold, request_id)
 
@@ -1365,7 +1266,6 @@ class PIIDetectionServicer(pii_detection_pb2_grpc.PIIDetectionServiceServicer):
         for ae in added_entities:
             # Map Domain Enum to Proto Enum for streaming
             domain_source = ae.source if hasattr(ae, 'source') else None
-            proto_source = pii_detection_pb2.DetectorSource.UNKNOWN_SOURCE
             
             if isinstance(domain_source, DetectorSource):
                 proto_source = getattr(pii_detection_pb2.DetectorSource, domain_source.name, pii_detection_pb2.DetectorSource.UNKNOWN_SOURCE)

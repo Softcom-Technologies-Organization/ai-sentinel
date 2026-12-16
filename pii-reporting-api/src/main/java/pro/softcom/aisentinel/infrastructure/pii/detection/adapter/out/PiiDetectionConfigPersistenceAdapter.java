@@ -11,6 +11,7 @@ import pro.softcom.aisentinel.infrastructure.pii.detection.adapter.out.jpa.PiiDe
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 /**
  * Persistence adapter for PII detection configuration.
@@ -78,7 +79,7 @@ public class PiiDetectionConfigPersistenceAdapter implements PiiDetectionConfigR
                 true,  // regexEnabled
                 new BigDecimal("0.75"),  // defaultThreshold
                 35, // nbOfLabelByPass
-                LocalDateTime.now(),
+                LocalDateTime.now(ZoneId.systemDefault()),
                 "system"
         );
         
@@ -113,7 +114,7 @@ public class PiiDetectionConfigPersistenceAdapter implements PiiDetectionConfigR
                 .regexEnabled(config.regexEnabled())
                 .defaultThreshold(config.defaultThreshold())
                 .nbOfLabelByPass(config.nbOfLabelByPass())
-                .updatedAt(config.updatedAt() != null ? config.updatedAt() : LocalDateTime.now())
+                .updatedAt(config.updatedAt() != null ? config.updatedAt() : LocalDateTime.now(ZoneId.systemDefault()))
                 .updatedBy(config.updatedBy())
                 .build();
     }

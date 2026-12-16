@@ -375,77 +375,7 @@ class PresidioDetector:
             return
         
         try:
-            # Build NLP engine without triggering spaCy downloads.
-            # If the config lists concrete model packages, we will let NlpEngineProvider handle it.
-            # If it lists placeholders like "blank:xx" or has no models, we inject spaCy.blank pipelines directly.
-            nlp_section = self.config.get("nlp", {}) if isinstance(self.config, dict) else {}
-            models_cfg = []
-            if isinstance(nlp_section, dict):
-                models_cfg = nlp_section.get("models", []) or []
-
-            use_provider = False
-            if models_cfg:
-                # Decide whether the models are real packages or placeholders
-                # Any model_name starting with "blank:" should NOT be sent to provider
-                has_placeholder = any(
-                    isinstance(m, dict) and str(m.get("model_name", "")).startswith("blank:")
-                    for m in models_cfg
-                )
-                use_provider = not has_placeholder
-
-            if use_provider:
-                nlp_configuration = {**nlp_section}
-                
-                # Inject labels_to_ignore into ner_model_configuration
-                # This is the modern way to configure ignored labels for NlpEngine
-                if "ner_model_configuration" not in nlp_configuration:
-                    nlp_configuration["ner_model_configuration"] = {}
-                
-                ner_config = nlp_configuration["ner_model_configuration"]
-                if "labels_to_ignore" not in ner_config:
-                    ner_config["labels_to_ignore"] = self._labels_to_ignore
-
-                # Also inject into models for backward compatibility or specific engine versions
-                if "models" in nlp_configuration and isinstance(nlp_configuration["models"], list):
-                    for model in nlp_configuration["models"]:
-                        if isinstance(model, dict):
-                            # Add labels_to_ignore if not present
-                            if "labels_to_ignore" not in model:
-                                model["labels_to_ignore"] = self._labels_to_ignore
-                
-                provider = NlpEngineProvider(nlp_configuration=nlp_configuration)
-                nlp_engine = provider.create_engine()
-                supported_langs = self._languages
-            else:
-                # Inject blank pipelines for requested languages
-                try:
-                    from presidio_analyzer.nlp_engine import SpacyNlpEngine  # type: ignore
-                    import spacy  # type: ignore
-                except Exception as imp_err:
-                    raise RuntimeError(f"spaCy not available for blank injection: {imp_err}")
-
-                # Configure NER to ignore labels even in fallback/blank mode
-                ner_config = NerModelConfiguration(labels_to_ignore=self._labels_to_ignore)
-                nlp_engine = SpacyNlpEngine(ner_model_configuration=ner_config)
-                # Ensure the engine has an 'nlp' mapping
-                if not hasattr(nlp_engine, "nlp") or getattr(nlp_engine, "nlp") is None:
-                    setattr(nlp_engine, "nlp", {})
-                loaded_langs: List[str] = []
-                for lang in self._languages:
-                    try:
-                        nlp_engine.nlp[lang] = spacy.blank(lang)
-                        loaded_langs.append(lang)
-                    except Exception as lang_err:
-                        self.logger.warning(f"Failed to initialize spaCy blank('{lang}'): {lang_err}")
-                supported_langs = loaded_langs if loaded_langs else ["en"]
-                if not loaded_langs and "en" in supported_langs:
-                    # Try at least English
-                    try:
-                        nlp_engine.nlp["en"] = spacy.blank("en")
-                    except Exception as en_err:
-                        self.logger.warning(f"Also failed to initialize spaCy blank('en'): {en_err}")
-
-            # Create analyzer with prepared NLP engine and supported languages
+            nlp_engine, supported_langs = self._create_nlp_engine()
             self._analyzer = AnalyzerEngine(
                 nlp_engine=nlp_engine,
                 supported_languages=supported_langs,
@@ -465,6 +395,49 @@ class PresidioDetector:
                 self.logger.error(f"AnalyzerEngine fallback failed: {inner_e}")
                 raise
     
+    def _create_nlp_engine(self):
+        nlp_config = self.config.get("nlp")
+        models = nlp_config.get("models") if isinstance(nlp_config, dict) else None
+        if not models or any(
+            isinstance(model, dict) and str(model.get("model_name", "")).startswith("blank:")
+            for model in models
+        ):
+            return self._create_blank_engine()
+
+        configuration = dict(nlp_config)
+        ner_config = configuration.setdefault("ner_model_configuration", {})
+        ner_config.setdefault("labels_to_ignore", self._labels_to_ignore)
+        for model in models:
+            if isinstance(model, dict):
+                model.setdefault("labels_to_ignore", self._labels_to_ignore)
+
+        provider = NlpEngineProvider(nlp_configuration=configuration)
+        return provider.create_engine(), self._languages
+
+    def _create_blank_engine(self):
+        import spacy
+        from presidio_analyzer.nlp_engine import SpacyNlpEngine
+
+        ner_config = NerModelConfiguration(labels_to_ignore=self._labels_to_ignore)
+        engine = SpacyNlpEngine(ner_model_configuration=ner_config)
+        if getattr(engine, "nlp", None) is None:
+            engine.nlp = {}
+
+        loaded = []
+        for lang in self._languages:
+            try:
+                engine.nlp[lang] = spacy.blank(lang)
+                loaded.append(lang)
+            except Exception as error:
+                self.logger.warning(f"Failed to initialize spaCy blank('{lang}'): {error}")
+
+        if not loaded:
+            try:
+                engine.nlp["en"] = spacy.blank("en")
+            except Exception as error:
+                self.logger.warning(f"Also failed to initialize spaCy blank('en'): {error}")
+        return engine, loaded or ["en"]
+
     def _build_allowed_entities(self, fresh_configs: Optional[Dict] = None) -> List[str]:
         """
         Build whitelist of allowed Presidio entity types.
@@ -697,6 +670,23 @@ class PresidioDetector:
             self.logger.error(f"Presidio detection failed: {e}", exc_info=True)
             return []
     
+    def _scoring_for_request(self, fresh_configs: Optional[Dict]) -> Dict[str, float]:
+        if fresh_configs is not None:
+            self.logger.info("Using fresh request-time configuration for post-filtering")
+            return self._build_scoring_overrides_from_database(fresh_configs)
+
+        if not self._db_adapter:
+            self.logger.warning("Database adapter not available, using TOML thresholds for post-filtering")
+            return self._scoring_overrides
+
+        self.logger.info("Fetching fresh configuration from database for post-filtering")
+        configs = self._load_pii_type_configs_from_database()
+        if configs:
+            return self._build_scoring_overrides_from_database(configs)
+
+        self.logger.warning("No configs found in database, using TOML thresholds for post-filtering")
+        return self._scoring_overrides
+
     def _convert_and_filter_results(
         self, text: str, results: List, fresh_configs: Optional[Dict] = None
     ) -> List[PIIEntity]:
@@ -716,25 +706,7 @@ class PresidioDetector:
         Returns:
             List of PIIEntity objects that pass threshold filtering
         """
-        # If fresh configs provided, use them
-        if fresh_configs is not None:
-            self.logger.info("Using fresh request-time configuration for post-filtering")
-            scoring_overrides = self._build_scoring_overrides_from_database(fresh_configs)
-        else:
-            # Otherwise, fetch fresh from database (no cache)
-            if self._db_adapter:
-                self.logger.info("Fetching fresh configuration from database for post-filtering")
-                fresh_db_configs = self._load_pii_type_configs_from_database()
-                
-                if fresh_db_configs:
-                    scoring_overrides = self._build_scoring_overrides_from_database(fresh_db_configs)
-                else:
-                    self.logger.warning("No configs found in database, using TOML thresholds for post-filtering")
-                    scoring_overrides = self._scoring_overrides
-            else:
-                self.logger.warning("Database adapter not available, using TOML thresholds for post-filtering")
-                scoring_overrides = self._scoring_overrides
-        
+        scoring_overrides = self._scoring_for_request(fresh_configs)
         entities = []
         filtered_count = 0
         

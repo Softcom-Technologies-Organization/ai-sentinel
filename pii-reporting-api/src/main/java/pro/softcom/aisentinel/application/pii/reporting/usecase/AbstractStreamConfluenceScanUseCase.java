@@ -296,7 +296,6 @@ public abstract class AbstractStreamConfluenceScanUseCase {
         return Mono.just(errorEvent);
     }
 
-    //TODO: refactor to reduce cyclomatic complexity
     private Mono<ConfluenceContentScanResult> handleGrpcError(String scanId, String spaceKey,
                                                               ConfluencePage page,
                                                               AttachmentInfo attachment,
@@ -305,34 +304,25 @@ public abstract class AbstractStreamConfluenceScanUseCase {
         String targetType = attachment != null ? "Attachment" : "Page";
         String targetName = attachment != null ? attachment.name() : page.title();
         String targetIdentifier = attachment != null ? page.id() + "/" + attachment.name() : page.id();
-        
-        if (exception.getStatus().getCode() == Status.Code.DEADLINE_EXCEEDED) {
+        Status.Code code = exception.getStatus().getCode();
+
+        if (code == Status.Code.DEADLINE_EXCEEDED) {
             log.warn("[TIMEOUT][GRPC_DEADLINE_EXCEEDED] Space={}, {}=\"{}\", Identifier={}, gRPC deadline exceeded",
                     spaceKey, targetType, targetName, targetIdentifier);
-            
-            double progress = calculateProgressForCurrentItem(scanProgress);
-            
-            String errorMessage = attachment != null
-                ? "PII detection timeout (gRPC DEADLINE_EXCEEDED) for attachment: " + targetName
-                : "PII detection timeout (gRPC DEADLINE_EXCEEDED) for page: " + targetName;
-            
-            ConfluenceContentScanResult errorEvent = contentScanOrchestrator.createErrorEvent(
-                scanId, spaceKey, page.id(), errorMessage, progress);
-            
-            return Mono.just(errorEvent);
         } else {
             log.error("[ERROR][GRPC] Space={}, {}=\"{}\", Identifier={}, gRPC error: {} - {}",
-                    spaceKey, targetType, targetName, targetIdentifier,
-                    exception.getStatus().getCode(), exception.getMessage());
-            
-            double progress = calculateProgressForCurrentItem(scanProgress);
-            
-            String errorMessage = "PII detection failed (gRPC " + exception.getStatus().getCode() + ")";
-            ConfluenceContentScanResult errorEvent = contentScanOrchestrator.createErrorEvent(
-                scanId, spaceKey, page.id(), errorMessage, progress);
-            
-            return Mono.just(errorEvent);
+                    spaceKey, targetType, targetName, targetIdentifier, code, exception.getMessage());
         }
+
+        return Mono.just(contentScanOrchestrator.createErrorEvent(
+            scanId, spaceKey, page.id(), grpcErrorMessage(code, targetType, targetName),
+            calculateProgressForCurrentItem(scanProgress)));
+    }
+
+    private static String grpcErrorMessage(Status.Code code, String targetType, String targetName) {
+        return code == Status.Code.DEADLINE_EXCEEDED
+            ? "PII detection timeout (gRPC DEADLINE_EXCEEDED) for " + targetType.toLowerCase(Locale.ROOT) + ": " + targetName
+            : "PII detection failed (gRPC " + code + ")";
     }
 
     private Mono<ConfluenceContentScanResult> handleDetectionError(String scanId, String spaceKey,

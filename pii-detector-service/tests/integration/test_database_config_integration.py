@@ -22,7 +22,8 @@ def test_global_config_is_applied_from_database(postgres_container):
     assert cfg["regex_enabled"] is True
 
     # default_threshold can be Decimal depending on driver; compare as float
-    assert math.isclose(float(cfg["default_threshold"]), 0.80, abs_tol=1e-6)
+    assert math.isclose(float(cfg["default_threshold"]), 0.30, abs_tol=1e-6)
+    assert cfg["nb_of_label_by_pass"] == 35
 
 
 @pytest.mark.integration
@@ -37,7 +38,7 @@ def test_all_pii_type_configs_are_loaded(postgres_container):
     # Validate required fields on a sample
     sample_key = next(iter(configs.keys()))
     sample = configs[sample_key]
-    for key in ("enabled", "threshold", "detector", "display_name", "detector_label"):
+    for key in ("enabled", "threshold", "detector", "category", "country_code", "detector_label"):
         assert key in sample, f"Missing '{key}' in sample config for {sample_key}"
 
 
@@ -65,9 +66,11 @@ def test_all_pii_types_enable_disable_and_threshold(postgres_container):
     for pii_type, conf in db_configs.items():
         tested += 1
 
+        entity = {"type": pii_type, "text": "X", "source": conf["detector"]}
+
         # 1) Enabled + score >= threshold => kept
         base_cfg = {pii_type: {**conf, "enabled": True}}
-        entities = [{"type": pii_type, "text": "X", "score": max(0.99, float(conf["threshold"]))}]
+        entities = [{**entity, "score": max(0.99, float(conf["threshold"]))}]
         kept = filter_fn(None, entities, base_cfg, request_id="t")
         # The filter returns original entities unchanged; only check length
         assert len(kept) == 1, (
@@ -76,13 +79,13 @@ def test_all_pii_types_enable_disable_and_threshold(postgres_container):
 
         # 2) Enabled + score < threshold => filtered out
         below_score = max(0.0, float(conf["threshold"]) - 0.05)
-        entities = [{"type": pii_type, "text": "X", "score": below_score}]
+        entities = [{**entity, "score": below_score}]
         kept = filter_fn(None, entities, base_cfg, request_id="t")
         assert len(kept) == 0, f"Expected entity filtered for {pii_type} when below threshold"
 
         # 3) Disabled, high score => filtered out
         disabled_cfg = {pii_type: {**conf, "enabled": False}}
-        entities = [{"type": pii_type, "text": "X", "score": 0.99}]
+        entities = [{**entity, "score": 0.99}]
         kept = filter_fn(None, entities, disabled_cfg, request_id="t")
         assert len(kept) == 0, f"Expected entity filtered for {pii_type} when disabled"
 

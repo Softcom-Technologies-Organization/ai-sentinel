@@ -9,6 +9,7 @@ import pro.softcom.aisentinel.infrastructure.confluence.adapter.out.dto.Confluen
 import pro.softcom.aisentinel.infrastructure.confluence.adapter.out.mapper.ConfluencePageMapper;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
@@ -48,6 +49,18 @@ class ConfluencePageMapperTest {
         softly.assertThat(domain.labels()).isEqualTo(List.of());
         softly.assertThat(domain.customProperties()).containsEntry("k1", "v1");
         softly.assertAll();
+    }
+
+    @Test
+    void Should_UseLocalTime_When_VersionDateIsInvalid() {
+        var version = new ConfluencePageDto.VersionDto(null, "invalid", 1, false, null);
+        var dto = new ConfluencePageDto("123", "page", "current", "Title", null, null, version, null, null);
+        var zone = ZoneId.systemDefault();
+        var before = LocalDateTime.now(zone);
+
+        var page = ConfluencePageMapper.toDomain(dto);
+
+        assertThat(page.metadata().lastModifiedDate()).isBetween(before, LocalDateTime.now(zone));
     }
 
     @Test

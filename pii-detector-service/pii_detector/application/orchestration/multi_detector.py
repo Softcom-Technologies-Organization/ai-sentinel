@@ -62,7 +62,7 @@ def get_multi_model_ids_from_config() -> List[str]:
         return [model["model_id"] for model in enabled_models]
         
     except Exception as e:
-        logger.error(f"Failed to load model configuration: {e}")
+        logger.exception(f"Failed to load model configuration: {e}")
         # Fallback to default single model
         return ["iiiorg/piiranha-v1-detect-personal-information"]
 

@@ -4,6 +4,7 @@ import pro.softcom.aisentinel.domain.confluence.ConfluencePage;
 import pro.softcom.aisentinel.infrastructure.confluence.adapter.out.dto.ConfluencePageDto;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
@@ -69,7 +70,7 @@ public final class ConfluencePageMapper {
     private static ConfluencePageDto.VersionDto buildVersionDto(ConfluencePage page) {
         var metadata = page.metadata();
         if (metadata == null) {
-            return new ConfluencePageDto.VersionDto(null, formatDateTime(LocalDateTime.now()), 1, false, null);
+            return new ConfluencePageDto.VersionDto(null, formatDateTime(null), 1, false, null);
         }
         var userDto = new ConfluencePageDto.UserDto("known", metadata.lastModifiedBy(), null, null);
         return new ConfluencePageDto.VersionDto(
@@ -111,18 +112,18 @@ public final class ConfluencePageMapper {
 
     private static LocalDateTime parseDateTime(String dateTimeStr) {
         if (dateTimeStr == null || dateTimeStr.isBlank()) {
-            return LocalDateTime.now();
+            return LocalDateTime.now(ZoneId.systemDefault());
         }
         try {
             return LocalDateTime.parse(dateTimeStr, DateTimeFormatter.ISO_DATE_TIME);
         } catch (Exception _) {
-            return LocalDateTime.now();
+            return LocalDateTime.now(ZoneId.systemDefault());
         }
     }
 
     private static String formatDateTime(LocalDateTime dateTime) {
         return dateTime != null
             ? dateTime.format(DateTimeFormatter.ISO_DATE_TIME)
-            : LocalDateTime.now().format(DateTimeFormatter.ISO_DATE_TIME);
+            : LocalDateTime.now(ZoneId.systemDefault()).format(DateTimeFormatter.ISO_DATE_TIME);
     }
 }

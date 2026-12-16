@@ -7,6 +7,7 @@ import pro.softcom.aisentinel.application.pii.detection.port.out.PiiDetectionCon
 import pro.softcom.aisentinel.domain.pii.detection.PiiDetectionConfig;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 /**
  * Use case for managing PII detection configuration.
@@ -42,7 +43,7 @@ public class ManagePiiDetectionConfigUseCase implements ManagePiiDetectionConfig
                 command.regexEnabled(),
                 command.defaultThreshold(),
                 command.nbOfLabelByPass(),
-                LocalDateTime.now(),
+                LocalDateTime.now(ZoneId.systemDefault()),
                 command.updatedBy()
         );
 

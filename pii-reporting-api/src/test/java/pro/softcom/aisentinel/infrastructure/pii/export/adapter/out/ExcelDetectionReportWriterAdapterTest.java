@@ -1,5 +1,6 @@
 package pro.softcom.aisentinel.infrastructure.pii.export.adapter.out;
 
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -9,11 +10,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.test.util.ReflectionTestUtils;
+import pro.softcom.aisentinel.application.pii.export.dto.DetectionReportEntry;
 import pro.softcom.aisentinel.domain.pii.export.ExportContext;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -203,6 +208,25 @@ class ExcelDetectionReportWriterAdapterTest {
                             .doesNotContain(":");
                 });
             }
+        }
+    }
+
+    @Test
+    void Should_WriteLocalDateAndPreserveInvalidText_When_ExportingTimestamps() throws IOException {
+        Instant timestamp = Instant.parse("2025-07-01T22:15:00Z");
+        try (var session = adapter.openReportSession("scan-123", createExportContext("dates"))) {
+            session.startReport();
+            session.writeReportEntry(DetectionReportEntry.builder().emittedAt(timestamp.toString()).build());
+            session.writeReportEntry(DetectionReportEntry.builder().emittedAt("invalid").build());
+            session.finishReport();
+        }
+
+        try (var input = Files.newInputStream(tempDir.resolve("dates.xlsx"));
+             var workbook = new XSSFWorkbook(input)) {
+            var sheet = workbook.getSheet("Detection Report");
+            assertThat(sheet.getRow(1).getCell(0).getLocalDateTimeCellValue())
+                .isEqualTo(LocalDateTime.ofInstant(timestamp, ZoneId.systemDefault()));
+            assertThat(sheet.getRow(2).getCell(0).getStringCellValue()).isEqualTo("invalid");
         }
     }
 

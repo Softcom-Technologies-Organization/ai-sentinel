@@ -61,85 +61,12 @@ def _is_docker_running() -> tuple[bool, str]:
 
 
 def _create_schema_and_load_data(conn) -> None:
-    """
-    Create minimal schema required by data.sql and load its content.
-    This duplicates only what is necessary for tests and keeps business meaning:
-    - Global config table (singleton id=1)
-    - PII type config table with unique key (pii_type, detector)
-    """
+    api = Path(__file__).resolve().parents[4] / "pii-reporting-api"
     with conn.cursor() as cur:
-        # Create tables if they don't exist
-        cur.execute(
-            """
-            CREATE TABLE IF NOT EXISTS pii_detection_config (
-                id              INTEGER PRIMARY KEY,
-                gliner_enabled  BOOLEAN NOT NULL,
-                presidio_enabled BOOLEAN NOT NULL,
-                regex_enabled   BOOLEAN NOT NULL,
-                default_threshold NUMERIC(4,2) NOT NULL,
-                updated_at      TIMESTAMP NULL,
-                updated_by      VARCHAR(128) NULL
-            );
-            """
-        )
-
-        cur.execute(
-            """
-            CREATE TABLE IF NOT EXISTS pii_type_config (
-                pii_type       VARCHAR(64) NOT NULL,
-                detector       VARCHAR(32) NOT NULL,
-                enabled        BOOLEAN NOT NULL,
-                threshold      NUMERIC(4,2) NOT NULL,
-                display_name   VARCHAR(256) NOT NULL,
-                description    TEXT NULL,
-                category       VARCHAR(128) NULL,
-                country_code   VARCHAR(8) NULL,
-                detector_label VARCHAR(128) NULL,
-                created_at     TIMESTAMP NULL,
-                updated_at     TIMESTAMP NULL,
-                updated_by     VARCHAR(128) NULL,
-                CONSTRAINT uq_pii_type_detector UNIQUE (pii_type, detector)
-            );
-            """
-        )
-
+        for script in ("006-pii-type-config.sql", "007-pii-detection-config.sql"):
+            cur.execute((api / "init-scripts" / script).read_text(encoding="utf-8"))
         conn.commit()
-
-        # Load data.sql from the Java API module resources
-        # __file__ -> .../ai-sentinel/pii-detector-service/tests/integration/fixtures/database_fixtures.py
-        # parents[4] points to the repository root: .../ai-sentinel
-        root = Path(__file__).resolve().parents[4]
-        data_sql_path = root / "pii-reporting-api" / "src" / "main" / "resources" / "data.sql"
-        with data_sql_path.open("r", encoding="utf-8") as f:
-            sql_script = f.read()
-
-        # Clean SQL script: remove comments and empty lines
-        cleaned_lines = []
-        for line in sql_script.split("\n"):
-            line = line.strip()
-            # Skip comment-only lines and empty lines
-            if line and not line.startswith("--"):
-                cleaned_lines.append(line)
-        
-        cleaned_sql = " ".join(cleaned_lines)
-        
-        # Split by semicolon to get individual statements
-        statements = [stmt.strip() for stmt in cleaned_sql.split(";") if stmt.strip()]
-        
-        # Execute each statement
-        executed_count = 0
-        for stmt in statements:
-            try:
-                cur.execute(stmt)
-                executed_count += 1
-            except Exception as e:
-                # Log failed statement for debugging
-                print(f"WARNING: Failed to execute statement: {str(e)}")
-                print(f"Statement was: {stmt[:100]}...")
-                # Don't raise - continue with other statements
-        
-        conn.commit()
-        print(f"INFO: Successfully executed {executed_count}/{len(statements)} SQL statements from data.sql")
+        cur.execute((api / "src/main/resources/data.sql").read_text(encoding="utf-8"))
 
 
 def _get_env_db_params() -> Optional[dict]:

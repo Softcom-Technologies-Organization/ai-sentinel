@@ -1,6 +1,5 @@
 import { Component, computed, EventEmitter, Input, OnInit, Output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import {
   AbstractControlOptions,
   FormBuilder,
@@ -25,7 +24,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { MessageService } from 'primeng/api';
 import { PiiDetectionConfigService } from '../../core/services/pii-detection-config.service';
 import { GroupedPiiTypes, PiiDetectionConfig, PiiTypeConfig } from '../../core/models/pii-detection-config.model';
-import { forkJoin } from 'rxjs';
+import { forkJoin, Observable } from 'rxjs';
 
 /**
  * Settings page for PII detection configuration.
@@ -85,12 +84,15 @@ export class PiiSettingsComponent implements OnInit {
   // Computed signal for filtered PII types based on search
   filteredPiiTypes = computed(() => {
     const term = this.searchTerm().toLowerCase().trim();
-    if (!term) {
-      return this.groupedPiiTypes();
-    }
-
-    return this.groupedPiiTypes()
+    const groups = this.groupedPiiTypes();
+    return ['GLINER', 'PRESIDIO']
+      .map(detector => groups.find(group => group.detector === detector))
+      .filter(group => group !== undefined)
       .map(detectorGroup => {
+        if (!term) {
+          return { ...detectorGroup, expandedCategories: undefined };
+        }
+
         const filteredCategories = detectorGroup.categories
           .map(categoryGroup => {
             const filteredTypes = categoryGroup.types.filter(type => {
@@ -114,10 +116,11 @@ export class PiiSettingsComponent implements OnInit {
 
         return filteredCategories.length > 0 ? {
           ...detectorGroup,
-          categories: filteredCategories
+          categories: filteredCategories,
+          expandedCategories: filteredCategories.map(category => category.category)
         } : null;
       })
-      .filter(det => det !== null) as GroupedPiiTypes[];
+      .filter(det => det !== null);
   });
 
   // Computed signal for checking if there are no results
@@ -137,8 +140,7 @@ export class PiiSettingsComponent implements OnInit {
     private readonly configService: PiiDetectionConfigService,
     private readonly messageService: MessageService,
     private readonly translocoService: TranslocoService,
-    private readonly router: Router,
-    private readonly sanitizer: DomSanitizer
+    private readonly router: Router
   ) {
     this.initForm();
   }
@@ -415,7 +417,7 @@ export class PiiSettingsComponent implements OnInit {
    * Save all configurations (detector + PII types).
    */
   onSaveAll(): void {
-    const hasDetectorChanges = this.configForm.dirty;
+    const hasDetectorChanges = this.configForm.dirty && this.configForm.valid;
     const hasTypeChanges = this.hasUnsavedTypeChanges();
 
     if (!hasDetectorChanges && !hasTypeChanges) {
@@ -424,13 +426,13 @@ export class PiiSettingsComponent implements OnInit {
 
     this.saving.set(true);
 
-    const requests: any[] = [];
-    let detectorRequestIndex = -1;
-    let typesRequestIndex = -1;
+    const requests: {
+      detector?: Observable<PiiDetectionConfig>;
+      types?: Observable<PiiTypeConfig[]>;
+    } = {};
 
-    if (hasDetectorChanges && this.configForm.valid) {
-      detectorRequestIndex = requests.length;
-      requests.push(this.configService.updateConfig(this.configForm.value));
+    if (hasDetectorChanges) {
+      requests.detector = this.configService.updateConfig(this.configForm.value);
     }
 
     if (hasTypeChanges) {
@@ -441,22 +443,18 @@ export class PiiSettingsComponent implements OnInit {
         enabled: type.enabled,
         threshold: type.threshold
       }));
-      typesRequestIndex = requests.length;
-      requests.push(this.configService.bulkUpdatePiiTypeConfigs(updates));
+      requests.types = this.configService.bulkUpdatePiiTypeConfigs(updates);
     }
 
     forkJoin(requests).subscribe({
-      next: (results) => {
-        // Update detector config if it was saved
-        if (detectorRequestIndex >= 0 && results[detectorRequestIndex]) {
-          this.currentConfig.set(results[detectorRequestIndex]);
+      next: ({detector, types}) => {
+        if (detector) {
+          this.currentConfig.set(detector);
           this.configForm.markAsPristine();
         }
 
-        // Update PII types if they were saved
-        if (typesRequestIndex >= 0 && results[typesRequestIndex]) {
-          const piiTypesResult = results[typesRequestIndex];
-          piiTypesResult.forEach((config: PiiTypeConfig) => {
+        if (types) {
+          types.forEach(config => {
             const key = this.getPiiTypeKey(config.detector, config.piiType);
             this.originalPiiTypes().set(key, config);
           });
@@ -494,7 +492,7 @@ export class PiiSettingsComponent implements OnInit {
     if (this.dialogMode) {
       this.closeDialog.emit();
     } else {
-      this.router.navigate(['/']);
+      void this.router.navigate(['/']);
     }
   }
 
@@ -579,26 +577,13 @@ export class PiiSettingsComponent implements OnInit {
     this.searchTerm.set('');
   }
 
-  /**
-   * Highlight search term in text.
-   */
-  highlightText(text: string, originalKey: string): SafeHtml {
-    // Get translated text first
-    const translatedText = this.translocoService.translate(originalKey);
-
+  splitSearchMatches(text: string): string[] {
     const term = this.searchTerm().trim();
     if (!term) {
-      // No search term, return plain translated text
-      return this.sanitizer.sanitize(1, translatedText) || translatedText;
+      return [text];
     }
 
-    // Escape special regex characters
     const escapedTerm = term.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-    const regex = new RegExp(`(${escapedTerm})`, 'gi');
-
-    // Replace matches with highlighted version
-    const highlighted = translatedText.replaceAll(regex, '<mark class="search-highlight">$1</mark>');
-
-    return this.sanitizer.bypassSecurityTrustHtml(highlighted);
+    return text.split(new RegExp(`(${escapedTerm})`, 'i'));
   }
 }

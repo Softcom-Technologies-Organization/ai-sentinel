@@ -9,7 +9,7 @@ import os
 # Add the service directory to the path for imports
 import sys
 import threading
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, create_autospec, patch
 
 import pytest
 
@@ -106,6 +106,33 @@ class TestGetDetectorInstance:
 class TestPIIDetectionServicer:
     """Test cases for the PIIDetectionServicer class."""
     
+    def test_Should_OmitEntityTextFromErrorLog_When_ProtobufConversionFails(self, mock_detector, caplog):
+        with patch.object(pii_service, "get_detector_instance", return_value=mock_detector):
+            servicer = PIIDetectionServicer(enable_memory_monitoring=False)
+        entity = {**mock_detector.detect_pii.return_value[0], "start": None}
+        response = pii_service.pii_detection_pb2.PIIDetectionResponse()
+
+        with pytest.raises(TypeError):
+            servicer._add_entities_to_response(response, [entity], "request-id")
+
+        assert "request-id" in caplog.text
+        assert entity["text"] not in caplog.text
+
+    def test_Should_PassRuntimeOptions_When_DetectorSupportsThem(self):
+        detector = create_autospec(pii_service.CompositePIIDetector, instance=True)
+        detector.detect_pii.return_value = []
+        with patch.object(pii_service, "get_detector_instance", return_value=detector):
+            servicer = PIIDetectionServicer(enable_memory_monitoring=False)
+
+        flags = {"gliner_enabled": False, "regex_enabled": True, "presidio_enabled": False}
+        configs = {"EMAIL": {"enabled": True}}
+        servicer._execute_detection("text", 0.5, "test", flags, configs, 12)
+
+        detector.detect_pii.assert_called_once_with(
+            "text", 0.5, enable_ml=False, enable_regex=True, enable_presidio=False,
+            chunk_size=12, pii_type_configs=configs
+        )
+
     @pytest.fixture
     def mock_detector(self):
         """Create a mock detector instance."""

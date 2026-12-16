@@ -181,9 +181,11 @@
 
         <!-- SEARCH BAR -->
         <div class="pii-search-container">
+          <label class="p-hidden-accessible" for="pii-type-search">{{ 'settings.piiTypes.search.placeholder' | transloco }}</label>
           <p-iconfield iconPosition="left">
             <p-inputicon class="pi pi-search"></p-inputicon>
             <input
+              id="pii-type-search"
               type="text"
               pInputText
               [placeholder]="'settings.piiTypes.search.placeholder' | transloco"
@@ -213,45 +215,58 @@
           </div>
         }
         <br>
-        <!-- PII TYPE CONFIGURATIONS - GLINER SECTION -->
+        <ng-template #highlight let-key>
+          @for (part of splitSearchMatches(key | transloco); track $index) {
+            @if ($odd) {
+              <mark class="search-highlight">{{ part }}</mark>
+            } @else {
+              <ng-container>{{ part }}</ng-container>
+            }
+          }
+        </ng-template>
         @for (detectorGroup of filteredPiiTypes(); track detectorGroup.detector) {
-          @if (detectorGroup.detector === 'GLINER') {
-            <div class="settings-card detector-section gliner-section">
-              <div class="detector-section-header">
-                <div class="detector-badge gliner-badge">
-                  <i class="pi pi-shield"></i>
-                  <span class="detector-label">
-                  {{ 'settings.piiTypes.detectors.gliner' | transloco }}
+          @let detector = detectorGroup.detector.toLowerCase();
+          @if (!$first) {
+            <br>
+          }
+          <div class="settings-card detector-section {{ detector }}-section">
+            <div class="detector-section-header">
+              <div class="detector-badge {{ detector }}-badge">
+                <i class="pi pi-shield"></i>
+                <span class="detector-label">
+                  {{ 'settings.piiTypes.detectors.' + detector | transloco }}
                 </span>
-                </div>
               </div>
+            </div>
 
-              <!-- Category Accordions for GLiNER -->
-              <p-accordion [multiple]="true" class="category-accordion">
-                @for (categoryGroup of detectorGroup.categories; track categoryGroup.category) {
-                  <p-accordionTab>
-                    <ng-template pTemplate="header">
-                      <div class="category-header">
-                        <i class="pi pi-folder-open"></i>
-                        <span class="category-name">
+            <p-accordion [multiple]="true" [value]="detectorGroup.expandedCategories" class="category-accordion">
+              @for (categoryGroup of detectorGroup.categories; track categoryGroup.category) {
+                <p-accordion-panel [value]="categoryGroup.category">
+                  <p-accordion-header>
+                    <div class="category-header">
+                      <i class="pi pi-folder-open"></i>
+                      <span class="category-name">
                         {{ 'settings.piiTypes.categoryNames.' + categoryGroup.category | transloco }}
                       </span>
-                      </div>
-                    </ng-template>
-
-                    <!-- PII Types List -->
+                    </div>
+                  </p-accordion-header>
+                  <p-accordion-content>
                     <div class="pii-types-list">
                       @for (type of categoryGroup.types; track type.piiType) {
                         <div class="pii-type-item">
                           <div class="row align-items-center">
                             <div class="col-7 col-md-8">
-                              <span class="type-name" [innerHTML]="highlightText('', 'settings.piiTypes.typeNames.' + type.piiType)"></span>
+                              <span class="type-name">
+                                <ng-container *ngTemplateOutlet="highlight; context: { $implicit: 'settings.piiTypes.typeNames.' + type.piiType }" />
+                              </span>
                               @if (type.countryCode) {
                                 <span class="type-country">
                                 ({{ type.countryCode }})
                               </span>
                               }
-                              <p class="type-description" [innerHTML]="highlightText('', 'settings.piiTypes.typeDescriptions.' + type.piiType)"></p>
+                              <p class="type-description">
+                                <ng-container *ngTemplateOutlet="highlight; context: { $implicit: 'settings.piiTypes.typeDescriptions.' + type.piiType }" />
+                              </p>
                             </div>
                             <div class="col-2 text-center">
                               <p-toggleSwitch
@@ -283,88 +298,11 @@
                         </div>
                       }
                     </div>
-                  </p-accordionTab>
-                }
-              </p-accordion>
-            </div>
-          }
-        }
-        <br>
-        <!-- PII TYPE CONFIGURATIONS - PRESIDIO SECTION -->
-        @for (detectorGroup of filteredPiiTypes(); track detectorGroup.detector) {
-          @if (detectorGroup.detector === 'PRESIDIO') {
-            <div class="settings-card detector-section presidio-section">
-              <div class="detector-section-header">
-                <div class="detector-badge presidio-badge">
-                  <i class="pi pi-shield"></i>
-                  <span class="detector-label">
-                  {{ 'settings.piiTypes.detectors.presidio' | transloco }}
-                </span>
-                </div>
-              </div>
-
-              <!-- Category Accordions for Presidio -->
-              <p-accordion [multiple]="true" class="category-accordion">
-                @for (categoryGroup of detectorGroup.categories; track categoryGroup.category) {
-                  <p-accordionTab>
-                    <ng-template pTemplate="header">
-                      <div class="category-header">
-                        <i class="pi pi-folder-open"></i>
-                        <span class="category-name">
-                        {{ 'settings.piiTypes.categoryNames.' + categoryGroup.category | transloco }}
-                      </span>
-                      </div>
-                    </ng-template>
-
-                    <!-- PII Types List -->
-                    <div class="pii-types-list">
-                      @for (type of categoryGroup.types; track type.piiType) {
-                        <div class="pii-type-item">
-                          <div class="row align-items-center">
-                            <div class="col-7 col-md-8">
-                              <span class="type-name" [innerHTML]="highlightText('', 'settings.piiTypes.typeNames.' + type.piiType)"></span>
-                              @if (type.countryCode) {
-                                <span class="type-country">
-                                ({{ type.countryCode }})
-                              </span>
-                              }
-                              <p class="type-description" [innerHTML]="highlightText('', 'settings.piiTypes.typeDescriptions.' + type.piiType)"></p>
-                            </div>
-                            <div class="col-2 text-center">
-                              <p-toggleSwitch
-                                [(ngModel)]="type.enabled"
-                                (ngModelChange)="onPiiTypeToggleChange(type, $event)"
-                                [ariaLabel]="'settings.piiTypes.toggle' | transloco: {type: ('settings.piiTypes.typeNames.' + type.piiType) | transloco}">
-                              </p-toggleSwitch>
-                            </div>
-                            <div class="col-3 col-md-2">
-                              @if (type.enabled) {
-                                <div class="threshold-input-group">
-                                  <p-inputNumber
-                                    [(ngModel)]="type.threshold"
-                                    (ngModelChange)="onPiiTypeThresholdChange(type, $event)"
-                                    [min]="0"
-                                    [max]="1"
-                                    [step]="0.05"
-                                    [minFractionDigits]="2"
-                                    [maxFractionDigits]="2"
-                                    [showButtons]="true"
-                                    buttonLayout="horizontal"
-                                    incrementButtonIcon="pi pi-plus"
-                                    decrementButtonIcon="pi pi-minus">
-                                  </p-inputNumber>
-                                </div>
-                              }
-                            </div>
-                          </div>
-                        </div>
-                      }
-                    </div>
-                  </p-accordionTab>
-                }
-              </p-accordion>
-            </div>
-          }
+                  </p-accordion-content>
+                </p-accordion-panel>
+              }
+            </p-accordion>
+          </div>
         }
       </div>
 

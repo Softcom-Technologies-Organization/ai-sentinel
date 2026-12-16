@@ -29,7 +29,7 @@ except ImportError as e:
     PRESIDIO_AVAILABLE = False
     PresidioDetector = None
     print(f"[PRESIDIO_IMPORT] FAILED - ImportError: {e}")
-    print(f"[PRESIDIO_IMPORT] PRESIDIO_AVAILABLE set to False")
+    print("[PRESIDIO_IMPORT] PRESIDIO_AVAILABLE set to False")
 
 
 logger = logging.getLogger(__name__)
@@ -196,36 +196,31 @@ class CompositePIIDetector:
         use_regex = enable_regex if enable_regex is not None else self.enable_regex
         use_presidio = enable_presidio if enable_presidio is not None else self.enable_presidio
         
-        # Log active detector configuration for debugging
-        active_detectors = []
-        if use_ml:
-            active_detectors.append("ML")
-        if use_regex:
-            active_detectors.append("Regex")
-        if use_presidio:
-            active_detectors.append("Presidio")
-        
         if self.logger.isEnabledFor(logging.DEBUG):
-            detectors_str = ', '.join(active_detectors) if active_detectors else 'NONE'
-            self.logger.debug("Detecting PII with active detectors: %s", detectors_str)
-        
+            flags = {"ML": use_ml, "Regex": use_regex, "Presidio": use_presidio}
+            active = ", ".join(name for name, enabled in flags.items() if enabled)
+            self.logger.debug("Detecting PII with active detectors: %s", active or "NONE")
+
         # Collect results from all detectors
         results_per_detector: List[Tuple[PIIDetectorProtocol, List[PIIEntity]]] = []
         
-        # Execute ML detection
+        ml_count = regex_count = presidio_count = 0
         if use_ml and self.ml_detector:
             ml_entities = self._run_ml_detection(text, threshold, pii_type_configs, chunk_size)
             results_per_detector.append((self.ml_detector, ml_entities))
+            ml_count = len(ml_entities)
         
         # Execute regex detection
         if use_regex and self.regex_detector:
             regex_entities = self._run_regex_detection(text, threshold)
             results_per_detector.append((self.regex_detector, regex_entities))
+            regex_count = len(regex_entities)
         
         # Execute Presidio detection
         if use_presidio and self.presidio_detector:
             presidio_entities = self._run_presidio_detection(text, threshold)
             results_per_detector.append((self.presidio_detector, presidio_entities))
+            presidio_count = len(presidio_entities)
         
         # Merge results
         if not results_per_detector:
@@ -233,17 +228,6 @@ class CompositePIIDetector:
             return []
         
         merged_entities = self._merger.merge(results_per_detector)
-        
-        # Count entities per detector for logging
-        ml_count = len(results_per_detector[0][1]) if self.ml_detector else 0
-        regex_count = 0
-        presidio_count = 0
-        
-        for detector, entities in results_per_detector:
-            if detector == self.regex_detector:
-                regex_count = len(entities)
-            elif detector == self.presidio_detector:
-                presidio_count = len(entities)
         
         self.logger.info(
             f"Composite detection complete: {len(merged_entities)} entities "

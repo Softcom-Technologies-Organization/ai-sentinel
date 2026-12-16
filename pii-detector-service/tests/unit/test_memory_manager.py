@@ -41,12 +41,10 @@ class TestSetupMemoryOptimization:
         assert os.environ.get('TOKENIZERS_PARALLELISM') == 'false'
         assert os.environ.get('OMP_NUM_THREADS') == '1'
     
-    @patch('os.environ', {})
+    @patch('os.environ', {'TOKENIZERS_PARALLELISM': 'true'})
     @patch('warnings.filterwarnings')
     def test_should_overwrite_existing_tokenizers_parallelism(self, mock_filterwarnings):
         """Test that TOKENIZERS_PARALLELISM is overwritten if it exists."""
-        os.environ['TOKENIZERS_PARALLELISM'] = 'true'
-        
         MemoryManager.setup_memory_optimization()
         
         assert os.environ.get('TOKENIZERS_PARALLELISM') == 'false'

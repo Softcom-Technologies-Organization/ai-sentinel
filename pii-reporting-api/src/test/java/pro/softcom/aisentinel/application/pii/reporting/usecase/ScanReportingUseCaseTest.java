@@ -39,6 +39,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 @Testcontainers
 @DataJpaTest
@@ -494,18 +495,8 @@ class ScanReportingUseCaseTest {
         List<ConfluenceContentScanResult> items = scanReportingUseCase.getGlobalScanItemsEncrypted();
 
         // Assert
-        assertThat(items).hasSize(2);
-        
-        // Should contain item from Scan 1 (Space A)
-        assertThat(items).anyMatch(i -> 
-            i.scanId().equals(scanId1) && 
-            i.spaceKey().equals("SPACE-A")
-        );
-        
-        // Should contain item from Scan 2 (Space B)
-        assertThat(items).anyMatch(i -> 
-            i.scanId().equals(scanId2) && 
-            i.spaceKey().equals("SPACE-B")
-        );
+        assertThat(items)
+            .extracting(ConfluenceContentScanResult::scanId, ConfluenceContentScanResult::spaceKey)
+            .containsExactlyInAnyOrder(tuple(scanId1, "SPACE-A"), tuple(scanId2, "SPACE-B"));
     }
 }
